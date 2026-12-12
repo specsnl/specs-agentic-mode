@@ -184,6 +184,7 @@ specs-agentic-mode/
     ├── helper/      # the embedded root helper and the sudoers rule
     ├── claude/      # the Claude Code settings file
     ├── watch/       # the watcher
+    ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults
     ├── infra/       # the Runner every program runs through
     │   └── infratest/   # the fake Runner for the tests
     └── util/

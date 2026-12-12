@@ -1,8 +1,10 @@
-// Package config finds the specs-agentic-mode config file and decodes it.
+// Package config finds the specs-agentic-mode config file, merges it with the
+// default profiles and validates it.
 //
-// The file is specs-agentic-mode.yml or specs-agentic-mode.yaml, looked for in the working
-// directory, then in $XDG_CONFIG_HOME/specs-agentic-mode (~/.config/specs-agentic-mode). The first
-// directory that has one wins; without one anywhere, Load returns the defaults.
+// The file is specs-agentic-mode.yml or specs-agentic-mode.yaml in
+// $XDG_CONFIG_HOME/specs-agentic-mode (~/.config/specs-agentic-mode). There is
+// no working-directory lookup: the settings are per Mac, and the watcher runs
+// from /. Without a file, Load returns the defaults.
 package config
 
 import (
@@ -14,8 +16,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/adrg/xdg"
 	"gopkg.in/yaml.v3"
+
+	"github.com/specsnl/specs-agentic-mode/internal/xdg"
 )
 
 // AppName is the directory name under the XDG config home, and the config file's
@@ -32,64 +35,68 @@ var (
 
 	// ErrInvalid is a config file that does not decode, or that fails Validate.
 	ErrInvalid = errors.New("invalid config")
+
+	// ErrUnknownProfile is a profile name the config doesn't define.
+	ErrUnknownProfile = errors.New("unknown profile")
 )
 
-// Config is a decoded config file.
+// Config is a decoded config file, merged with the defaults.
 type Config struct {
-	// Greeting is an example setting; replace it with the project's own.
-	Greeting string `yaml:"greeting"`
+	// FallbackProfile is where automatic switches go unless a trigger says
+	// otherwise, and the active profile after install.
+	FallbackProfile string `yaml:"fallback_profile"`
+
+	Profiles map[string]*Profile `yaml:"profiles"`
 
 	// Path is the file the Config was read from, for messages; empty when no
 	// file was found and the Config is the defaults.
 	Path string `yaml:"-"`
 }
 
-// Default is the Config before a file has said anything: Parse decodes over it,
-// so a key the file leaves out keeps its default.
-func Default() Config {
-	return Config{Greeting: "Hello"}
-}
-
-// Validate checks what the decoder can't: values out of range, and settings that
-// contradict each other.
-func (c Config) Validate() error {
-	if strings.TrimSpace(c.Greeting) == "" {
-		return fmt.Errorf("%w: greeting is empty", ErrInvalid)
+// Profile returns the named profile, or ErrUnknownProfile.
+func (c Config) Profile(name string) (*Profile, error) {
+	p, ok := c.Profiles[name]
+	if !ok {
+		return nil, fmt.Errorf("%w %q (the config has %s)", ErrUnknownProfile, name, strings.Join(c.Names(), ", "))
 	}
 
-	return nil
+	return p, nil
 }
 
-// Dir is $XDG_CONFIG_HOME/specs-agentic-mode, ~/.config/specs-agentic-mode by default.
-func Dir() string {
-	return filepath.Join(xdg.ConfigHome, AppName)
-}
-
-// Load looks for the config file in the working directory, then in Dir.
-func Load() (Config, error) {
-	wd, err := os.Getwd()
+// Dir is $XDG_CONFIG_HOME/specs-agentic-mode, ~/.config/specs-agentic-mode by
+// default.
+func Dir(getenv xdg.Getenv) (string, error) {
+	home, err := xdg.ConfigHome(getenv)
 	if err != nil {
-		return Config{}, fmt.Errorf("resolve the working directory: %w", err)
+		return "", fmt.Errorf("find the config directory: %w", err)
 	}
 
-	return LoadFrom(wd, Dir())
+	return filepath.Join(home, AppName), nil
 }
 
-// LoadFrom loads the config file of the first of dirs that has one, and returns
-// the defaults when none has.
-func LoadFrom(dirs ...string) (Config, error) {
-	for _, dir := range dirs {
-		path, err := findIn(dir)
-		if err != nil {
-			return Config{}, err
-		}
-
-		if path != "" {
-			return LoadFile(path)
-		}
+// Load loads the config file in Dir, or returns the defaults when it has none.
+func Load(getenv xdg.Getenv) (Config, error) {
+	dir, err := Dir(getenv)
+	if err != nil {
+		return Config{}, err
 	}
 
-	return Default(), nil
+	return LoadFrom(dir)
+}
+
+// LoadFrom loads the config file in dir, and returns the defaults when it has
+// none.
+func LoadFrom(dir string) (Config, error) {
+	path, err := findIn(dir)
+	if err != nil {
+		return Config{}, err
+	}
+
+	if path == "" {
+		return Default(), nil
+	}
+
+	return LoadFile(path)
 }
 
 // LoadFile reads and decodes one config file.
@@ -109,20 +116,70 @@ func LoadFile(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Parse decodes data over the defaults and validates the result. An unknown key
-// is an error, so a typo fails instead of being ignored; an empty document is
-// the defaults.
+// file is the shape of the config file, decoded strictly first so an unknown key
+// is reported with its line.
+type file struct {
+	FallbackProfile *string             `yaml:"fallback_profile"`
+	Profiles        map[string]*Profile `yaml:"profiles"`
+}
+
+// merging is the file again, with each profile kept as YAML, so it can be
+// decoded over its default.
+type merging struct {
+	FallbackProfile *string              `yaml:"fallback_profile"`
+	Profiles        map[string]yaml.Node `yaml:"profiles"`
+}
+
+// Parse decodes data over the defaults and validates the result. A profile the
+// defaults have is merged with its default, key by key; a profile they don't
+// have starts empty, which is the base. An unknown key is an error, so a typo
+// fails instead of being ignored; an empty document is the defaults.
 func Parse(data []byte) (Config, error) {
-	cfg := Default()
-
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-
-	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(data, &file{}); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
+	var in merging
+	if err := decodeStrict(data, &in); err != nil {
+		return Config{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+
+	cfg := Default()
+
+	if in.FallbackProfile != nil {
+		cfg.FallbackProfile = *in.FallbackProfile
+	}
+
+	for name, node := range in.Profiles {
+		p, ok := cfg.Profiles[name]
+		if !ok {
+			p = &Profile{}
+			cfg.Profiles[name] = p
+		}
+
+		// The strict pass above has seen every key, so decoding the node, which
+		// can't be strict, misses nothing.
+		if err := node.Decode(p); err != nil {
+			return Config{}, fmt.Errorf("%w: profile %s: %w", ErrInvalid, name, err)
+		}
+	}
+
+	for _, p := range cfg.Profiles {
+		p.normalize()
+	}
+
 	return cfg, cfg.Validate()
+}
+
+func decodeStrict(data []byte, v any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+
+	return nil
 }
 
 // findIn returns the config file in dir, or "" when it has none.

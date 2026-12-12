@@ -30,11 +30,18 @@ specs-agentic-mode version
 
 ## Configuration
 
-`specs-agentic-mode` reads `specs-agentic-mode.yml` (or `specs-agentic-mode.yaml`) from the working directory, else from
-`$XDG_CONFIG_HOME/specs-agentic-mode/` (`~/.config/specs-agentic-mode/`). Every key is optional; an unknown key is an error.
+`specs-agentic-mode` reads `specs-agentic-mode.yml` (or `specs-agentic-mode.yaml`) from
+`$XDG_CONFIG_HOME/specs-agentic-mode/` (`~/.config/specs-agentic-mode/`). Without it, the default profiles `server`,
+`hybrid` and `laptop` apply. A file is merged per profile with them; an added profile starts from the Mac's own
+settings, and an unknown key is an error.
 
 ```yaml
-greeting: Hello
+profiles:
+  server:
+    display_sleep_minutes: { power: 10 }
+  travel:
+    description: On the train
+    display_sleep_minutes: { battery: 2 }
 ```
 
 ## Development

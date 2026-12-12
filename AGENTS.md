@@ -104,11 +104,14 @@ Rulesets.
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, an HTTP
   client. `NewRootCmd` passes the real ones.
-- **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from the working directory,
-  else from `$XDG_CONFIG_HOME/specs-agentic-mode`. A new setting is a field on `config.Config` with a `yaml` tag, its
-  default in `Default()` and its checks in `Validate()`. Unknown keys are an error, so a typo never passes as a
-  setting that does nothing. Tests call `config.LoadFrom` or `config.Parse`, never `Load`, which reads the real
-  directories.
+- **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from
+  `$XDG_CONFIG_HOME/specs-agentic-mode` only: the settings are per Mac, and the watcher runs from `/`. A new profile
+  setting is a field on `config.Profile` with a `yaml` tag, its default in `Default()` and its checks in
+  `Validate()`; a setting `use` applies also goes into `config.Settings`, so it counts in the profile's hash. A file
+  is merged per profile with the defaults. Unknown keys are an error, so a typo never passes as a setting that does
+  nothing. Tests call `config.LoadFrom` or `config.Parse`, never `Load`, which reads the real directories.
+- **The XDG directories come from `internal/xdg`**, `~/.config` and `~/.local/state` by default, also on macOS, so
+  sam and the shell agree on the paths.
 - **`Version` stays at `internal/cmd.Version`.** The Dockerfile and `.goreleaser.yml` inject it by that path with
   `-ldflags -X`, and a test asserts that they still do.
 - **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`, and the
@@ -121,9 +124,10 @@ specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
-    ├── config/      # finds and decodes specs-agentic-mode.yml
+    ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
     ├── infra/       # the Runner every program runs through
     │   └── infratest/   # the fake Runner for the tests
+    ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults
     └── util/
         └── exit/    # the exit codes, and the error that carries one out of a command
 ```
