@@ -94,7 +94,8 @@ Rulesets.
   commands through `cmd.NewRootCmd()` with `SetOut`/`SetErr` pointed at buffers, so a test asserts on exactly
   what reaches each stream.
 - **Output longer than a line is compared with a golden file** in the package's `testdata/`, through
-  `assertGolden` (`internal/cmd/golden_test.go`; copy it to another package that needs it). `task test:update`
+  `assertGolden` (`internal/cmd/golden_test.go`, in package `cmd`; the external tests call it as
+  `cmd.AssertGolden`). `task test:update`
   rewrites the files; the root's help is one, so a new command or flag shows up there.
 - **Run programs through the `infra.Runner`, never `os/exec` directly.** A command gets its runner from
   `d.runnerFor(cmd)`; the tests in `internal/cmd` build the tree with `newRootCmd(deps{...})` through the harness
@@ -102,8 +103,13 @@ Rulesets.
   runs a real program. depguard fails `task lint` on an `os/exec` import outside `internal/infra`.
 - **A cancelled program gets `Grace` (10s) to exit before it is killed.** After Ctrl-C the `ExecRunner` sends it
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
-- **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, an HTTP
-  client. `NewRootCmd` passes the real ones.
+- **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
+  path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
+  (`mactest.Mac`) that answers `pmset`, `ioreg` and `launchctl`.
+- **Every command checks the live settings first** (`check.go`) and prints the differences to stderr. A command
+  that reports them itself, or touches nothing, sets the `annotationNoCheck` annotation.
+- **Parsers are tested on captured real output** in `internal/mac/testdata`, with placeholder values only: no
+  serials, UUIDs, MAC addresses, host or user names.
 - **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from
   `$XDG_CONFIG_HOME/specs-agentic-mode` only: the settings are per Mac, and the watcher runs from `/`. A new profile
   setting is a field on `config.Profile` with a `yaml` tag, its default in `Default()` and its checks in
@@ -125,6 +131,11 @@ specs-agentic-mode/
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
+    ├── helper/      # the root helper: where it's installed and its version
+    ├── mac/         # reads the live state: pmset, ioreg and launchctl, and their parsers
+    │   └── mactest/     # a fake Mac that answers those programs, for the tests
+    ├── profile/     # the expected state per profile, and the differences
+    ├── state/       # the state directory: the base and the active profile
     ├── infra/       # the Runner every program runs through
     │   └── infratest/   # the fake Runner for the tests
     ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults

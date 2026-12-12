@@ -1,0 +1,307 @@
+// Package mac reads the Mac's live state without root: the power settings per
+// power source, disablesleep, SSH, the power source and battery, and the lid.
+package mac
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/specsnl/specs-agentic-mode/internal/infra"
+)
+
+// Source is a power source.
+type Source string
+
+const (
+	// Power is the adapter: pmset's "AC Power" and -c.
+	Power Source = "power"
+	// Battery is pmset's "Battery Power" and -b.
+	Battery Source = "battery"
+)
+
+// Sources are the power sources, in the order they are shown.
+var Sources = []Source{Power, Battery}
+
+// Flag is the source's pmset flag.
+func (s Source) Flag() string {
+	if s == Battery {
+		return "-b"
+	}
+
+	return "-c"
+}
+
+// PowerKeys are the pmset settings per power source that sam saves in the base
+// and sets.
+var PowerKeys = []string{"sleep", "standby", "disksleep", "powernap", "displaysleep"}
+
+// Values are pmset settings by key.
+type Values map[string]int
+
+// Settings is everything sam sets: what the base saves and a profile changes.
+type Settings struct {
+	// Power holds PowerKeys per power source. A Mac without a battery has no
+	// Battery, and a key the Mac doesn't have is missing.
+	Power map[Source]Values `json:"power"`
+
+	// DisableSleep is pmset's disablesleep: no sleep, not even with the lid
+	// closed.
+	DisableSleep bool `json:"disablesleep"`
+
+	// SSH is Remote Login.
+	SSH bool `json:"ssh"`
+}
+
+// Clone returns a deep copy.
+func (s Settings) Clone() Settings {
+	c := s
+	c.Power = make(map[Source]Values, len(s.Power))
+
+	for source, values := range s.Power {
+		c.Power[source] = maps.Clone(values)
+	}
+
+	return c
+}
+
+// Supply is the power source the Mac is drawing from, and its battery.
+type Supply struct {
+	Source Source `json:"source"`
+
+	// BatteryPercent is the charge of the internal battery; nil without one.
+	BatteryPercent *int `json:"battery_percent"`
+}
+
+// OnBattery reports whether the Mac is drawing from its battery.
+func (s Supply) OnBattery() bool { return s.Source == Battery }
+
+// Lid is the lid's state; a Mac without one (a desktop) has neither.
+type Lid struct {
+	Present bool `json:"present"`
+	Closed  bool `json:"closed"`
+}
+
+// State is the live state.
+type State struct {
+	Settings Settings `json:"settings"`
+	Supply   Supply   `json:"supply"`
+	Lid      Lid      `json:"lid"`
+}
+
+// The programs, by absolute path: launchd's PATH is short, and a program
+// earlier on the user's PATH must not answer instead.
+const (
+	PMSet     = "/usr/bin/pmset"
+	IOReg     = "/usr/sbin/ioreg"
+	Launchctl = "/bin/launchctl"
+)
+
+// SSHService is Remote Login's launchd service.
+const SSHService = "system/com.openssh.sshd"
+
+// launchctlNotFound is launchctl's exit code for a service it can't find.
+const launchctlNotFound = 113
+
+// ErrParse is output in a shape the parsers don't know.
+var ErrParse = errors.New("unexpected output")
+
+// Reader reads the live state through a Runner.
+type Reader struct {
+	Runner infra.Runner
+}
+
+// Read reads the whole live state.
+func (r Reader) Read(ctx context.Context) (State, error) {
+	var (
+		st  State
+		err error
+	)
+
+	if st.Settings, err = r.ReadSettings(ctx); err != nil {
+		return State{}, err
+	}
+
+	if st.Supply, err = r.ReadSupply(ctx); err != nil {
+		return State{}, err
+	}
+
+	if st.Lid, err = r.ReadLid(ctx); err != nil {
+		return State{}, err
+	}
+
+	return st, nil
+}
+
+// ReadSettings reads what sam sets.
+func (r Reader) ReadSettings(ctx context.Context) (Settings, error) {
+	custom, err := r.output(ctx, PMSet, "-g", "custom")
+	if err != nil {
+		return Settings{}, err
+	}
+
+	power, err := ParseCustom(custom)
+	if err != nil {
+		return Settings{}, err
+	}
+
+	global, err := r.output(ctx, PMSet, "-g")
+	if err != nil {
+		return Settings{}, err
+	}
+
+	ssh, err := r.ReadSSH(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+
+	return Settings{Power: power, DisableSleep: ParseSleepDisabled(global), SSH: ssh}, nil
+}
+
+// ReadSupply reads the power source and the battery.
+func (r Reader) ReadSupply(ctx context.Context) (Supply, error) {
+	out, err := r.output(ctx, PMSet, "-g", "ps")
+	if err != nil {
+		return Supply{}, err
+	}
+
+	return ParsePS(out)
+}
+
+// ReadLid reads whether the lid is closed.
+func (r Reader) ReadLid(ctx context.Context) (Lid, error) {
+	out, err := r.output(ctx, IOReg, "-r", "-k", "AppleClamshellState", "-d", "1")
+	if err != nil {
+		return Lid{}, err
+	}
+
+	return ParseClamshell(out), nil
+}
+
+// ReadSSH reports whether Remote Login is on: launchd has its service when it
+// is, and doesn't know it when it's off.
+func (r Reader) ReadSSH(ctx context.Context) (bool, error) {
+	var stderr bytes.Buffer
+
+	_, err := r.Runner.Output(ctx, infra.Command{Name: Launchctl, Args: []string{"print", SSHService}, Stderr: &stderr})
+	if err == nil {
+		return true, nil
+	}
+
+	if code, ok := infra.ExitCode(err); ok && code == launchctlNotFound {
+		return false, nil
+	}
+
+	return false, fmt.Errorf("read whether SSH is on: %w: %s", err, strings.TrimSpace(stderr.String()))
+}
+
+func (r Reader) output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := r.Runner.Output(ctx, infra.Command{Name: name, Args: args})
+	if err != nil {
+		return nil, fmt.Errorf("read the power settings: %w", err)
+	}
+
+	return out, nil
+}
+
+// sections maps pmset -g custom's headings to sources. "UPS Power" is left
+// out: sam doesn't set it.
+var sections = map[string]Source{"AC Power:": Power, "Battery Power:": Battery}
+
+// ParseCustom parses `pmset -g custom`: PowerKeys per power source.
+func ParseCustom(out []byte) (map[Source]Values, error) {
+	power := map[Source]Values{}
+
+	var current Values
+
+	for line := range strings.Lines(string(out)) {
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			current = nil
+
+			if source, ok := sections[strings.TrimSpace(line)]; ok {
+				current = Values{}
+				power[source] = current
+			}
+
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if current == nil || len(fields) != 2 || !slices.Contains(PowerKeys, fields[0]) {
+			continue
+		}
+
+		v, err := strconv.Atoi(fields[1])
+		if err != nil {
+			return nil, fmt.Errorf("pmset -g custom: %w: %q", ErrParse, strings.TrimSpace(line))
+		}
+
+		current[fields[0]] = v
+	}
+
+	if len(power[Power]) == 0 {
+		return nil, fmt.Errorf("pmset -g custom: %w: no AC Power settings", ErrParse)
+	}
+
+	return power, nil
+}
+
+// ParseSleepDisabled parses `pmset -g`: disablesleep shows as SleepDisabled 1
+// when it's on; a missing line is off.
+func ParseSleepDisabled(out []byte) bool {
+	for line := range strings.Lines(string(out)) {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "SleepDisabled" {
+			return fields[1] == "1"
+		}
+	}
+
+	return false
+}
+
+var (
+	drawingFrom = regexp.MustCompile(`Now drawing from '([^']+)'`)
+	battery     = regexp.MustCompile(`(?m)^\s*-InternalBattery-\d+.*?\t(\d+)%`)
+)
+
+// ParsePS parses `pmset -g ps`.
+func ParsePS(out []byte) (Supply, error) {
+	m := drawingFrom.FindSubmatch(out)
+	if m == nil {
+		return Supply{}, fmt.Errorf("pmset -g ps: %w: no power source", ErrParse)
+	}
+
+	supply := Supply{Source: Power}
+	if string(m[1]) == "Battery Power" {
+		supply.Source = Battery
+	}
+
+	if b := battery.FindSubmatch(out); b != nil {
+		percent, err := strconv.Atoi(string(b[1]))
+		if err != nil {
+			return Supply{}, fmt.Errorf("pmset -g ps: %w: battery %q", ErrParse, b[1])
+		}
+
+		supply.BatteryPercent = &percent
+	}
+
+	return supply, nil
+}
+
+var clamshell = regexp.MustCompile(`"AppleClamshellState" = (Yes|No)`)
+
+// ParseClamshell parses `ioreg -r -k AppleClamshellState`; a Mac without a lid
+// has no AppleClamshellState.
+func ParseClamshell(out []byte) Lid {
+	m := clamshell.FindSubmatch(out)
+	if m == nil {
+		return Lid{}
+	}
+
+	return Lid{Present: true, Closed: string(m[1]) == "Yes"}
+}

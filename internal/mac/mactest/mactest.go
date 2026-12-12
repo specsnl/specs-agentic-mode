@@ -1,0 +1,156 @@
+// Package mactest is a fake Mac for the tests: it answers the programs
+// mac.Reader runs from a mac.State, in the shape the real ones print.
+package mactest
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+)
+
+// Mac is a fake Mac. Handle answers the reads; Other answers every other call.
+type Mac struct {
+	mu    sync.Mutex
+	state mac.State
+
+	// Other answers the calls that aren't reads; nil answers them with nothing.
+	Other func(c infratest.Call) ([]byte, error)
+}
+
+// New returns a fake laptop on power with the lid open, SSH off, and macOS's
+// own settings.
+func New() *Mac {
+	return &Mac{state: Laptop()}
+}
+
+// Laptop is the state of a laptop with the settings it came with.
+func Laptop() mac.State {
+	return mac.State{
+		Settings: mac.Settings{
+			Power: map[mac.Source]mac.Values{
+				mac.Power:   {"sleep": 1, "standby": 1, "disksleep": 10, "powernap": 1, "displaysleep": 10},
+				mac.Battery: {"sleep": 1, "standby": 1, "disksleep": 10, "powernap": 1, "displaysleep": 2},
+			},
+		},
+		Supply: mac.Supply{Source: mac.Power, BatteryPercent: new(80)},
+		Lid:    mac.Lid{Present: true},
+	}
+}
+
+// State returns a copy of the current state.
+func (m *Mac) State() mac.State {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	st := m.state
+	st.Settings = st.Settings.Clone()
+
+	return st
+}
+
+// Set changes the state, as a person or macOS would.
+func (m *Mac) Set(change func(st *mac.State)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	change(&m.state)
+}
+
+// Handle answers a call; give it to infratest.Runner.
+func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
+	m.mu.Lock()
+	st := m.state
+	m.mu.Unlock()
+
+	switch c.Command.String() {
+	case mac.PMSet + " -g custom":
+		return custom(st.Settings), nil
+	case mac.PMSet + " -g":
+		return fmt.Appendf(nil, "System-wide power settings:\n SleepDisabled\t\t%d\nCurrently in use:\n sleep 1\n", b2i(st.Settings.DisableSleep)), nil
+	case mac.PMSet + " -g ps":
+		return ps(st.Supply), nil
+	case mac.IOReg + " -r -k AppleClamshellState -d 1":
+		if !st.Lid.Present {
+			return nil, nil
+		}
+
+		return fmt.Appendf(nil, "+-o IOPMrootDomain\n    {\n      \"AppleClamshellState\" = %s\n    }\n", yesNo(st.Lid.Closed)), nil
+	case mac.Launchctl + " print " + mac.SSHService:
+		if !st.Settings.SSH {
+			return nil, infratest.ExitError{Code: 113}
+		}
+
+		return []byte("system/com.openssh.sshd = {\n}\n"), nil
+	}
+
+	if m.Other != nil {
+		return m.Other(c)
+	}
+
+	return nil, nil
+}
+
+func custom(s mac.Settings) []byte {
+	var b strings.Builder
+
+	for _, source := range []mac.Source{mac.Battery, mac.Power} {
+		values, ok := s.Power[source]
+		if !ok {
+			continue
+		}
+
+		heading := "AC Power:"
+		if source == mac.Battery {
+			heading = "Battery Power:"
+		}
+
+		b.WriteString(heading + "\n Sleep On Power Button 1\n hibernatefile        /var/vm/sleepimage\n")
+
+		keys := make([]string, 0, len(values))
+		for k := range values {
+			keys = append(keys, k)
+		}
+
+		slices.Sort(keys)
+
+		for _, k := range keys {
+			fmt.Fprintf(&b, " %-20s %d\n", k, values[k])
+		}
+	}
+
+	return []byte(b.String())
+}
+
+func ps(s mac.Supply) []byte {
+	from := "AC Power"
+	if s.OnBattery() {
+		from = "Battery Power"
+	}
+
+	out := fmt.Sprintf("Now drawing from '%s'\n", from)
+	if s.BatteryPercent != nil {
+		out += fmt.Sprintf(" -InternalBattery-0 (id=12345678)\t%d%%; charged; 0:00 remaining present: true\n", *s.BatteryPercent)
+	}
+
+	return []byte(out)
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "Yes"
+	}
+
+	return "No"
+}

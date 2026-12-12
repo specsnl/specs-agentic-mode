@@ -1,0 +1,21 @@
+Profile:       server: At home on ethernet and power, reachable from anywhere
+Power source:  power, battery 80%
+Lid:           closed
+SSH:           on
+Helper:        version 1
+
+Setting       power  battery
+sleep         0      0
+standby       0      0
+disksleep     0      0
+powernap      0      0
+displaysleep  5      5
+disablesleep  on
+
+Automatic switches:
+  away:         off: no adapter_mac
+  power_cut:    sleep after 240 minutes or below 20%, waking every 30 minutes
+  low_battery:  off
+
+The live settings are as expected.
+warning: away does nothing without an adapter_mac: set profiles.server.away.adapter_mac to the cabled adapter's MAC address

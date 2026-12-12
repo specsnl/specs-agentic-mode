@@ -23,6 +23,10 @@ type Command struct {
 	Dir  string
 	Name string
 	Args []string
+
+	// Stderr, when set, takes the program's stderr instead of the runner's: for
+	// a program whose failure is an answer, not something to show.
+	Stderr io.Writer
 }
 
 func (c Command) String() string {
@@ -59,7 +63,7 @@ type ExecRunner struct {
 // Output runs c without stdin and returns its stdout.
 func (r ExecRunner) Output(ctx context.Context, c Command) ([]byte, error) {
 	cmd := r.command(ctx, c)
-	cmd.Stderr = r.Stderr
+	cmd.Stderr = r.stderr(c)
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -74,13 +78,21 @@ func (r ExecRunner) Run(ctx context.Context, c Command) error {
 	cmd := r.command(ctx, c)
 	cmd.Stdin = r.Stdin
 	cmd.Stdout = r.Stdout
-	cmd.Stderr = r.Stderr
+	cmd.Stderr = r.stderr(c)
 
 	if err := cmd.Run(); err != nil {
 		return runError(c, err)
 	}
 
 	return nil
+}
+
+func (r ExecRunner) stderr(c Command) io.Writer {
+	if c.Stderr != nil {
+		return c.Stderr
+	}
+
+	return r.Stderr
 }
 
 func (r ExecRunner) command(ctx context.Context, c Command) *exec.Cmd {
@@ -109,6 +121,20 @@ func interrupted(ctx context.Context) bool {
 	s, ok := errors.AsType[signalled](context.Cause(ctx))
 
 	return ok && s.Signal() == os.Interrupt
+}
+
+// ExitCode returns the exit code of a program that ran and exited with one;
+// false for any other error, a program that isn't installed for instance.
+func ExitCode(err error) (int, bool) {
+	coded, ok := errors.AsType[interface {
+		error
+		ExitCode() int
+	}](err)
+	if !ok || coded.ExitCode() < 0 {
+		return 0, false
+	}
+
+	return coded.ExitCode(), true
 }
 
 func runError(c Command, err error) error {

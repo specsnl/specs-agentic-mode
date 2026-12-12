@@ -1,0 +1,150 @@
+package cmd
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/profile"
+)
+
+func TestStatus_NotInstalled(t *testing.T) {
+	h := newHarness(t)
+
+	stdout, stderr, err := h.run("status")
+	if err != nil || stderr != "" {
+		t.Fatalf("status: %v, stderr %q", err, stderr)
+	}
+
+	assertGolden(t, "status-not-installed", stdout)
+}
+
+func TestStatus_Server(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+	h.mac.Set(func(st *mac.State) { st.Lid.Closed = true })
+
+	stdout, stderr, err := h.run("status")
+	if err != nil || stderr != "" {
+		t.Fatalf("status: %v, stderr %q", err, stderr)
+	}
+
+	assertGolden(t, "status-server", stdout)
+}
+
+func TestStatus_Differences(t *testing.T) {
+	h := newHarness(t)
+	h.installed("hybrid")
+	h.writeConfig("profiles:\n  hybrid:\n    ssh: false\n")
+	h.mac.Set(func(st *mac.State) {
+		st.Settings.Power[mac.Battery]["displaysleep"] = 7 // hybrid doesn't set it
+		st.Settings.Power[mac.Power]["sleep"] = 30         // hybrid sets it
+	})
+
+	stdout, stderr, err := h.run("status")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	// The text lists them itself; the check before the command doesn't repeat them.
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
+	}
+
+	assertGolden(t, "status-differences", stdout)
+}
+
+func TestStatus_JSON(t *testing.T) {
+	h := newHarness(t)
+	h.installed("hybrid")
+	h.mac.Set(func(st *mac.State) { st.Settings.SSH = false })
+
+	stdout, stderr, err := h.run("status", "--json")
+	if err != nil {
+		t.Fatalf("status --json: %v", err)
+	}
+
+	var got status
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+
+	if !got.Installed || got.Profile.Name != "hybrid" || got.Helper.Version != 1 || got.Base == nil ||
+		got.Switches.LowBattery == nil || got.Switches.Away != nil {
+		t.Errorf("status = %+v", got)
+	}
+
+	want := profile.Difference{Kind: profile.KindProfile, Setting: "ssh", Live: "off", Expected: "on", Profile: "hybrid"}
+	if len(got.Differences) != 1 || got.Differences[0] != want {
+		t.Errorf("differences = %+v, want %+v", got.Differences, want)
+	}
+
+	// And on stderr, for whoever reads the terminal.
+	if !strings.Contains(stderr, "warning: ssh is off, differs from profile hybrid") {
+		t.Errorf("stderr = %q", stderr)
+	}
+
+	assertGolden(t, "status-json", strings.ReplaceAll(stdout, h.home, "$HOME"))
+}
+
+// Every command checks first and warns on stderr; status, help, completion and
+// version don't.
+func TestCheck_BeforeEveryCommand(t *testing.T) {
+	h := newHarness(t)
+	h.installed("laptop")
+	h.mac.Set(func(st *mac.State) { st.Settings.Power[mac.Power]["displaysleep"] = 3 })
+
+	root := newRootCmd(deps{})
+	child := &cobra.Command{Use: "child"}
+	root.AddCommand(child)
+
+	if !checks(child) || checks(root) {
+		t.Fatal("checks is wrong about a plain command or the root")
+	}
+
+	for _, args := range [][]string{{"version"}, {"--version"}, {"help"}, {"completion", "zsh"}, {"status", "--json"}} {
+		_, stderr, err := h.run(args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+
+		if got := strings.Count(stderr, "warning:"); got > 1 {
+			t.Errorf("%v warns %d times: %q", args, got, stderr)
+		}
+
+		if args[0] != "status" && stderr != "" {
+			t.Errorf("%v checked: %q", args, stderr)
+		}
+	}
+}
+
+func TestStatus_AwayWithoutAdapterWarns(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+
+	stdout, _, err := h.run("status", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got status
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "profiles.server.away.adapter_mac") {
+		t.Errorf("warnings = %q", got.Warnings)
+	}
+}
+
+func TestStatus_InvalidConfig(t *testing.T) {
+	h := newHarness(t)
+	h.writeConfig("profiles:\n  server:\n    idle: never\n")
+
+	if _, _, err := h.run("status"); err == nil || !strings.Contains(err.Error(), "idle") {
+		t.Errorf("status with an invalid config = %v, want the config error", err)
+	}
+}

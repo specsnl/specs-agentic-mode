@@ -30,7 +30,8 @@ captured:
   specs-agentic-mode version --dont-prettify   # 1.2.3
 
 The root flag "specs-agentic-mode --version" is the same as "--dont-prettify".`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{annotationNoCheck: "like --version"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			bare, _ := cmd.Flags().GetBool(flagDontPrettify)
 

@@ -156,3 +156,25 @@ func TestCommand_String(t *testing.T) {
 		t.Errorf("String() = %q, want %q", got, want)
 	}
 }
+
+func TestExitCode(t *testing.T) {
+	_, err := infra.ExecRunner{}.Output(t.Context(), infra.Command{Name: "sh", Args: []string{"-c", "exit 113"}})
+	if code, ok := infra.ExitCode(err); !ok || code != 113 {
+		t.Errorf("ExitCode = %d, %v; want 113", code, ok)
+	}
+
+	_, err = infra.ExecRunner{}.Output(t.Context(), infra.Command{Name: "specs-agentic-mode-does-not-exist"})
+	if _, ok := infra.ExitCode(err); ok {
+		t.Error("ExitCode of a missing program reports a code")
+	}
+}
+
+func TestCommandStderr(t *testing.T) {
+	var runner, own bytes.Buffer
+
+	_, err := infra.ExecRunner{Stderr: &runner}.Output(t.Context(),
+		infra.Command{Name: "sh", Args: []string{"-c", "echo e >&2"}, Stderr: &own})
+	if err != nil || runner.Len() != 0 || own.String() != "e\n" {
+		t.Errorf("stderr went to the runner (%q) instead of the command (%q): %v", runner.String(), own.String(), err)
+	}
+}
