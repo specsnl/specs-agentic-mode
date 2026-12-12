@@ -1,0 +1,136 @@
+# specs-agentic-mode
+
+- **Binary:** `specs-agentic-mode`
+- **Module:** `github.com/specsnl/specs-agentic-mode`
+
+Switch a Mac between profiles: server, hybrid and laptop. Scaffolded from
+[`specsnl/specs-go-cli-template`](https://github.com/specsnl/specs-go-cli-template); structure and conventions
+mirror [`specsnl/labelsync`](https://github.com/specsnl/labelsync) and
+[`specsnl/tofu-age`](https://github.com/specsnl/tofu-age).
+
+## Commands
+
+**Every command runs through [Task](https://taskfile.dev).** Never invoke `docker compose`, `go`, or `npx`
+directly — the Taskfile wraps Docker Compose services that pin the Go, golangci-lint, goreleaser and Node
+versions, and set the shared build caches. Running the underlying tool directly uses whatever happens to be
+installed locally, which is not what CI runs.
+
+The `volume-init` service creates the cache directories in the shared volume and hands them to the host user.
+Task runs it before any other service, with `docker compose run --rm` and at most once per invocation, so a run
+leaves no stopped containers behind.
+
+Run `task --list` for the full set. The ones used most:
+
+| Command                | What it does                                                                                  |
+|------------------------|-----------------------------------------------------------------------------------------------|
+| `task checkall`        | Every check CI runs: `tidy:check`, `lint`, `lint:docker`, `test`, `release:check`, `md:check` |
+| `task tidy:check`      | `go mod tidy -diff` — fails if `go.mod`/`go.sum` are untidy                                   |
+| `task tidy`            | `go mod tidy`                                                                                 |
+| `task lint`            | `golangci-lint run` — the linters, and gofmt for unformatted files                            |
+| `task lint:fix`        | `golangci-lint run --fix` — also rewrites unformatted files                                   |
+| `task fmt`             | `golangci-lint fmt` — format the Go code with gofmt                                           |
+| `task lint:docker`     | `hadolint Dockerfile`                                                                         |
+| `task test`            | `go test -race ./...`                                                                         |
+| `task test:update`     | Rewrite the `testdata/*.golden` files from what the tests produce now; read the diff          |
+| `task md:check`        | markdownlint over every Markdown file                                                         |
+| `task md:fix`          | Align Markdown tables, then apply autofixable rules                                           |
+| `task build`           | Build `./specs-agentic-mode` for this machine                                                 |
+| `task release:check`   | Validate `.goreleaser.yml`                                                                    |
+| `task release:dry-run` | Build a snapshot release — the archives and `checksums.txt` — into `dist/`                    |
+| `task docs:serve`      | Hugo dev server with live reload at <http://localhost:1313>                                   |
+| `task docs:preview`    | Build the static site and serve it over nginx at <http://localhost:8080>                      |
+| `task docs:build`      | Build the static site into `docs/public/`                                                     |
+| `task docs:mod:tidy`   | Tidy the Hextra Hugo module in `docs/go.mod`                                                  |
+| `task dc:shell`        | Shell into the `go-builder` service                                                           |
+
+Run `task checkall` before pushing; it mirrors CI. Every step reports; none of them writes. `task build` runs
+`task lint` first, but not the tests or the Markdown checks.
+
+A new project ships without `go.sum`. The first task that needs it — `build`, `test`, `lint`, `checkall` and the
+like — runs `go mod tidy` to create it. Commit that `go.sum`: CI runs `go mod tidy -diff` and fails without it.
+
+## Workflow
+
+- **Always work on a branch off `main`.** Implementing an issue starts with
+  `git checkout -b <type>/<short-slug> main` — never commit to `main` directly. Changes reach `main` through a
+  pull request, merged with a merge commit.
+- **One issue, one branch, one pull request.** Reference the issue in the PR description so it closes on merge.
+- **Run `task checkall` before pushing.**
+- **Close the loop against the issue.** Before opening the PR, re-read the issue, tick the checkboxes the change
+  satisfies, and say plainly in the PR what is left unticked and why.
+
+## Releasing
+
+Push a `v`-prefixed tag (`v1.2.0`, or `v1.2.0-rc.1` for a release candidate). The `Release` workflow then:
+
+- runs goreleaser, which publishes the archives and `checksums.txt` to a GitHub release;
+- updates the `specs-agentic-mode@rc` cask in `specsnl/homebrew-tap` on every tag, and the `specs-agentic-mode` cask on
+  finals only;
+
+The rulesets for `main` and for tags are in `.github/rulesets/`; import them under the repository's Settings → Rules →
+Rulesets.
+
+## Conventions
+
+- **The product goes to stdout; diagnostics and errors go to stderr.**
+- **`main` is the only place that calls `os.Exit`, and the only place that prints an error.** Commands return
+  errors. The root sets `SilenceUsage` and `SilenceErrors`, so Cobra prints neither a usage block nor its own
+  copy of the error.
+- **Exit codes come from `internal/util/exit`.** Any error exits 1. A command that has to exit with another code
+  returns an `*exit.Err`; one with a nil `Err` reports an outcome the command already wrote, and `main` prints
+  nothing for it. Add new codes to `exit.go`, and never renumber one: scripts branch on them.
+- **Ctrl-C cancels `cmd.Context()`.** `main` runs the tree with a context that SIGINT and SIGTERM cancel, tells the
+  user it is stopping, and exits 130 (SIGINT) or 143 (SIGTERM) without printing the command's error. Pass
+  `cmd.Context()` to everything that can block, so a command stops cleanly; a second Ctrl-C kills the process.
+  `context.Cause(cmd.Context())` has a `Signal()` method that says which signal it was.
+- **Diagnostics for whoever debugs specs-agentic-mode go through `log/slog`**, which writes to stderr with `--debug`
+  and nothing without. What a user should read goes to the command's own streams.
+- **Sentinel errors are always wrapped with `%w`**, so `errors.Is` keeps matching through every layer that adds
+  context.
+- **Code changes require tests and docs.** Add or update `*_test.go` files covering the changed behaviour, and
+  update [docs/design.md](./docs/design.md) when the change affects a documented design decision. Update the
+  README only when what specs-agentic-mode *is*, or how it is installed, changes.
+- **Tests default to stdlib `testing`.** No test framework dependency. Prefer table-driven tests, and drive
+  commands through `cmd.NewRootCmd()` with `SetOut`/`SetErr` pointed at buffers, so a test asserts on exactly
+  what reaches each stream.
+- **Output longer than a line is compared with a golden file** in the package's `testdata/`, through
+  `assertGolden` (`internal/cmd/golden_test.go`; copy it to another package that needs it). `task test:update`
+  rewrites the files; the root's help is one, so a new command or flag shows up there.
+- **Run programs through the `infra.Runner`, never `os/exec` directly.** A command gets its runner from
+  `d.runnerFor(cmd)`; the tests in `internal/cmd` build the tree with `newRootCmd(deps{...})` through the harness
+  in `harness_test.go`, whose `infratest.Runner` records every call and answers it through `Handle`, so no test
+  runs a real program. depguard fails `task lint` on an `os/exec` import outside `internal/infra`.
+- **A cancelled program gets `Grace` (10s) to exit before it is killed.** After Ctrl-C the `ExecRunner` sends it
+  nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
+- **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, an HTTP
+  client. `NewRootCmd` passes the real ones.
+- **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from the working directory,
+  else from `$XDG_CONFIG_HOME/specs-agentic-mode`. A new setting is a field on `config.Config` with a `yaml` tag, its
+  default in `Default()` and its checks in `Validate()`. Unknown keys are an error, so a typo never passes as a
+  setting that does nothing. Tests call `config.LoadFrom` or `config.Parse`, never `Load`, which reads the real
+  directories.
+- **`Version` stays at `internal/cmd.Version`.** The Dockerfile and `.goreleaser.yml` inject it by that path with
+  `-ldflags -X`, and a test asserts that they still do.
+- **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`, and the
+  `ghcr.io/gohugoio/hugo` tag in `compose.yml` and `hugo-version` in `docs.yml`.
+
+## Package layout
+
+```text
+specs-agentic-mode/
+├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
+└── internal/
+    ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
+    ├── config/      # finds and decodes specs-agentic-mode.yml
+    ├── infra/       # the Runner every program runs through
+    │   └── infratest/   # the fake Runner for the tests
+    └── util/
+        └── exit/    # the exit codes, and the error that carries one out of a command
+```
+
+## Documentation
+
+| File                               | Description                                                                                                                                            |
+|------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [docs/design.md](./docs/design.md) | The design: goals, decisions, CLI, package structure                                                                                                   |
+| `docs/content/`                    | The Hugo site on the Hextra theme, published at <https://sam.specs.dev/> by the `Deploy Documentation` workflow on pushes to `main` that touch `docs/` |

@@ -1,0 +1,135 @@
+volumes:
+  cache:
+
+services:
+  volume-init:
+    # Latest version: https://hub.docker.com/_/busybox/tags
+    image: busybox:1.38.0-musl
+    user: root
+    volumes:
+      - cache:/cache
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /cache/go
+        mkdir -p /cache/go-build
+        mkdir -p /cache/go-mod
+        mkdir -p /cache/golangci-lint
+        mkdir -p /cache/hugo
+        mkdir -p /cache/npm
+        chown -R ${FIXUID:-1000}:${FIXGID:-1000} /cache
+
+  go-builder:
+    profiles: ["build"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder-download
+    working_dir: /src
+    environment:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+      GOPATH: /cache/go
+    volumes:
+      - .:/src
+      - cache:/cache
+
+  go-binary:
+    profiles: ["build"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: export
+    environment:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+    volumes:
+      - cache:/cache
+
+  goreleaser:
+    profiles: ["build"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    # Latest version: https://hub.docker.com/r/goreleaser/goreleaser/tags
+    image: goreleaser/goreleaser:v2.20.6
+    working_dir: /src
+    environment:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+      # The image pins GOTOOLCHAIN=local, so its bundled Go has to satisfy the
+      # `go` directive in go.mod or the release fails before it builds anything.
+      # `auto` lets go.mod stay the single pin, as it is for the release workflow.
+      GOTOOLCHAIN: auto
+      # Running as the host user leaves HOME at /, where git cannot write the
+      # safe.directory entry goreleaser adds for the mounted checkout.
+      HOME: /tmp
+    volumes:
+      - .:/src
+      - cache:/cache
+
+  golangci-lint:
+    profiles: ["lint"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    # Latest version: https://hub.docker.com/r/golangci/golangci-lint/tags
+    # Keep in step with the golangci-lint-action version in .github/workflows/ci.yml.
+    image: golangci/golangci-lint:v2.16.0-alpine
+    working_dir: /src
+    environment:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+      GOLANGCI_LINT_CACHE: /cache/golangci-lint
+    volumes:
+      - .:/src
+      - cache:/cache
+
+  hadolint:
+    profiles: ["lint"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    # Latest version: https://hub.docker.com/r/hadolint/hadolint/tags
+    image: hadolint/hadolint:v2.16.1
+    working_dir: /src
+    volumes:
+      - .:/src
+
+  node:
+    profiles: ["markdown"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    # Latest version: https://hub.docker.com/_/node/tags
+    image: node:26.15.0-trixie
+    working_dir: /src
+    environment:
+      NPM_CONFIG_CACHE: /cache/npm
+    volumes:
+      - .:/src
+      - cache:/cache
+
+  hugo:
+    profiles: ["docs"]
+    user: ${FIXUID:-1000}:${FIXGID:-1000}
+    # Latest version: https://github.com/gohugoio/hugo/pkgs/container/hugo
+    # Keep in step with hugo-version in .github/workflows/docs.yml.
+    image: ghcr.io/gohugoio/hugo:v0.172.0
+    working_dir: /src/docs
+    environment:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+      HUGO_CACHEDIR: /cache/hugo
+    volumes:
+      - .:/src
+      - cache:/cache
+    ports:
+      - "1313:1313"
+
+  docs-preview:
+    profiles: ["docs"]
+    # nginx drops to its own unprivileged worker after binding port 80 and
+    # writing its pid, so this one service stays on the image's default user.
+    # Latest version: https://hub.docker.com/_/nginx/tags
+    image: nginx:1.31.11-alpine
+    volumes:
+      - ./docs/public:/usr/share/nginx/html:ro
+      - ./docs/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"

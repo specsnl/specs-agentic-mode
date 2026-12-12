@@ -1,0 +1,66 @@
+version: 2
+
+builds:
+  - id: specs-agentic-mode
+    main: .
+    binary: specs-agentic-mode
+    flags:
+      - -trimpath
+      - -tags=netgo
+    ldflags:
+      - -s -w
+      - -X github.com/specsnl/specs-agentic-mode/internal/cmd.Version={{ .Version }}
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    # No version in the name: a download URL is built from the version and the
+    # architecture alone, and the version is already in the URL's path.
+    name_template: "specs-agentic-mode_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+
+release:
+  github:
+    owner: specsnl
+    name: specs-agentic-mode
+  draft: false
+  prerelease: auto
+
+homebrew_casks:
+  # The release-candidate channel, updated on every tag — prereleases included.
+  # `binaries` is set explicitly because the cask is named specs-agentic-mode@rc:
+  # without it the installed binary would inherit the cask name.
+  - &cask
+    name: specs-agentic-mode@rc
+    binaries:
+      - specs-agentic-mode
+    repository:
+      owner: specsnl
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: "https://github.com/specsnl/specs-agentic-mode"
+    description: "Switch a Mac between profiles: server, hybrid and laptop"
+    directory: Casks
+    # Homebrew runs `specs-agentic-mode completion bash|zsh|fish` at install, and
+    # installs the scripts where each shell looks for them.
+    generate_completions_from_executable:
+      args: [completion]
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/specs-agentic-mode"]
+          end
+
+  # The stable channel: the same cask under the plain name, skipped whenever the
+  # tag is a prerelease, so `brew install specsnl/tap/specs-agentic-mode` never
+  # moves onto an -rc build.
+  - <<: *cask
+    name: specs-agentic-mode
+    skip_upload: auto

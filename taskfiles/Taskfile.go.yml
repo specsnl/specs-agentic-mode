@@ -1,0 +1,78 @@
+# https://taskfile.dev
+version: "3"
+
+vars:
+  # The leading v is stripped so a local build and a release agree on how a
+  # version is spelled: goreleaser injects the tag without it. The fallback is
+  # captured before the strip so that a tree git cannot describe at all yields
+  # "dev" rather than an empty version.
+  SPECS_AGENTIC_MODE_VERSION:
+    sh: described=$(git describe --tags --always --dirty="-dev" 2>/dev/null || echo "dev"); echo "${described#v}"
+
+tasks:
+
+  build:
+    desc: Build specs-agentic-mode for this machine
+    deps: [tidy:init]
+    cmds:
+      - task: lint
+      - >-
+        docker buildx bake --file compose.yml
+        --set "go-binary.output=type=local,dest=."
+        --set "go-binary.args.GOARCH={{ARCH}}"
+        --set "go-binary.args.GOOS={{OS}}"
+        --set "go-binary.args.SPECS_AGENTIC_MODE_VERSION={{.SPECS_AGENTIC_MODE_VERSION}}"
+        go-binary
+
+  tidy:check:
+    desc: Check that go.mod and go.sum are tidy
+    summary: |
+      Fails, without writing anything, when `go mod tidy` would change go.mod or go.sum.
+
+      Run `task tidy` to apply what it reports.
+    deps: [tidy:init]
+    cmds:
+      - task: dc:run:go-builder
+        vars:
+          SUB_CMD: "go mod tidy -diff"
+
+  tidy:
+    desc: Run go mod tidy
+    cmds:
+      - task: dc:run:go-builder
+        vars:
+          SUB_CMD: "go mod tidy"
+
+  tidy:init:
+    desc: Create go.sum with go mod tidy when it is missing
+    summary: |
+      A new project starts with go.mod alone; commit the go.sum this creates.
+    internal: true
+    run: once
+    status:
+      - test -f go.sum
+    cmds:
+      - task: tidy
+
+  test:
+    desc: Run the Go tests
+    deps: [tidy:init]
+    cmds:
+      - task: dc:run:go-builder
+        vars:
+          SUB_CMD: "go test -race ./..."
+
+  test:update:
+    desc: Rewrite the golden files from what the tests produce now
+    summary: |
+      Runs the tests with -update in every package that defines the flag, which
+      rewrites its testdata/*.golden files from the current output. Then read the
+      diff: a golden that changed is either the change you meant or a regression.
+    deps: [tidy:init]
+    cmds:
+      - task: dc:run:go-builder
+        vars:
+          # Single-quoted, so the substitution runs in the container. Only the
+          # packages whose tests declare -update get it; the others would reject it.
+          SUB_CMD: >-
+            bash -c 'go test $(grep -rlF --include="*_test.go" "flag.Bool(\"update\"" . | xargs -n1 dirname | sort -u) -update'

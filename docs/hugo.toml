@@ -1,0 +1,49 @@
+baseURL = "https://sam.specs.dev/"
+locale = "en-us"
+title = "specs-agentic-mode"
+
+enableRobotsTXT = true
+enableGitInfo = true
+
+[build.cleanDestinationDir]
+  enable = true
+
+[module]
+  [[module.imports]]
+    path = "github.com/imfing/hextra"
+
+[markup]
+  [markup.highlight]
+    noClasses = false
+  [markup.goldmark.renderer]
+    unsafe = true
+
+[params]
+  description = "Switch a Mac between profiles: server, hybrid and laptop."
+
+  # The favicons in static/ are picked up by name; the logo needs naming here.
+  [params.navbar]
+    logo.path = "logo.svg"
+    logo.dark = "logo.svg"
+    logo.width = 28
+    logo.height = 28
+
+  [params.mermaid]
+    enable = true
+
+  [params.footer]
+    displayPoweredBy = false
+    displayCopyright = true
+
+[[menu.main]]
+  identifier = "docs"
+  name = "Docs"
+  pageRef = "/docs"
+  weight = 1
+
+[[menu.main]]
+  identifier = "github"
+  name = "GitHub"
+  url = "https://github.com/specsnl/specs-agentic-mode"
+  weight = 2
+  params = { type = "icon", icon = "github" }

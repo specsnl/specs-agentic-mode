@@ -1,0 +1,34 @@
+# https://taskfile.dev
+version: "3"
+
+tasks:
+
+  lint:
+    desc: Run golangci-lint
+    deps: [tidy:init]
+    cmds:
+      - task: dc:run:golangci-lint
+        vars:
+          SUB_CMD: "golangci-lint run"
+
+  lint:fix:
+    desc: Run golangci-lint with --fix
+    deps: [tidy:init]
+    cmds:
+      - task: dc:run:golangci-lint
+        vars:
+          SUB_CMD: "golangci-lint run --fix"
+
+  fmt:
+    desc: Format the Go code with golangci-lint's formatters
+    cmds:
+      - task: dc:run:golangci-lint
+        vars:
+          SUB_CMD: "golangci-lint fmt"
+
+  lint:docker:
+    desc: Lint the Dockerfile with hadolint
+    cmds:
+      - task: dc:run:hadolint
+        vars:
+          SUB_CMD: "hadolint Dockerfile"

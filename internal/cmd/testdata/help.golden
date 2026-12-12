@@ -1,0 +1,17 @@
+Switch a Mac between profiles: server, hybrid and laptop
+
+Usage:
+  specs-agentic-mode [flags]
+  specs-agentic-mode [command]
+
+Available Commands:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
+  version     Print the specs-agentic-mode version
+
+Flags:
+      --debug[=true|false]     Write debug diagnostics to stderr
+  -h, --help[=true|false]      help for specs-agentic-mode
+      --version[=true|false]   Print the version and exit (same as: version --dont-prettify)
+
+Use "specs-agentic-mode [command] --help" for more information about a command.
