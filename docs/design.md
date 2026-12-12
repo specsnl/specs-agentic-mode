@@ -4,21 +4,171 @@ The plan: goals, decisions, the CLI, and the package structure. Keep it in step 
 
 ## Goals
 
-Switch a Mac between profiles: server, hybrid and laptop.
+A Mac can double as an always-on machine for coding agents, and the same Mac is also a normal laptop.
+`specs-agentic-mode`, also installed as `sam`, switches it between **profiles**. A profile sets the power behaviour,
+SSH (Remote Login), the Claude Code plugins and when to switch automatically. The config ships three:
+
+| Profile  | Where                       | What it does                                                                         |
+|----------|-----------------------------|--------------------------------------------------------------------------------------|
+| `server` | At home, on ethernet, power | Never sleeps, not even with the lid closed; SSH on; crit off; rides out a power cut  |
+| `hybrid` | At the office               | Never idles to sleep; awake with the lid closed on power only; SSH on; crit stays on |
+| `laptop` | On the go                   | The settings the Mac had before sam: the base                                        |
+
+A setting changed by hand, in System Settings or with `pmset`, is reported, never silently overwritten.
+
+## Profiles and the base
+
+`sam install` saves the Mac's own settings once, as the **base**, in
+`$XDG_STATE_HOME/specs-agentic-mode/base.json` (`~/.local/state/…`): per power source `sleep`, `standby`,
+`disksleep`, `powernap` and `displaysleep` from `pmset -g custom`, `disablesleep`, and whether SSH is on. A profile
+only says what it changes; every setting it leaves out comes from the base. So `laptop: {}` is "the Mac as it was",
+and switching to it restores the base exactly.
+
+The base is never overwritten by `install`, and `install` refuses to save one that already looks like a server
+(idle sleep off and lid-closed sleep off): the base must be the Mac's own settings. `sam base save` is the only way
+to change it later, and only for the settings the active profile doesn't set.
+
+The config is `$XDG_CONFIG_HOME/specs-agentic-mode/specs-agentic-mode.yml` (`.yaml` also accepted). There is no
+working-directory lookup: the settings are per Mac, and the watcher runs from `/`. Without a file the defaults apply;
+a partial file is merged per profile with them, and an added profile starts empty. Unknown keys are an error.
+
+| Profile key                               | `pmset` through the helper                                                          |
+|-------------------------------------------|-------------------------------------------------------------------------------------|
+| `idle_sleep: never`                       | `sleep 0 standby 0 disksleep 0 powernap 0` on both power sources                    |
+| `idle_sleep: never_on_power`              | the same on power (`-c`); battery from the base                                     |
+| `lid_closed: awake`                       | `-a disablesleep 1`                                                                 |
+| `lid_closed: awake_on_power`              | `disablesleep 1` on power, `0` on battery; the watcher follows the power source     |
+| `lid_closed: awake_on_power_with_display` | `disablesleep 0`: macOS's own clamshell mode keeps it awake on power with a display |
+| `display_sleep_minutes`                   | `-c` / `-b displaysleep <n>`                                                        |
+| `ssh`                                     | Remote Login on or off                                                              |
+| anything left out                         | the base value                                                                      |
+
+A plugin id in `claude.disable_plugins` and `claude.enable_plugins` is `name@marketplace`, or a bare `name` that
+matches the plugin of that name in every marketplace it is installed from. The defaults use the bare `crit`, so they
+name no marketplace.
+
+## The difference check
+
+The expected state is the base plus the active profile; for `lid_closed: awake_on_power` it depends on the power
+source. Every command except `completion`, `version` and `--version` reads the live state first and prints the
+differences to stderr, so `--json` output stays clean:
+
+| What differs                                           | Message                       | Fix offered                                        |
+|--------------------------------------------------------|-------------------------------|----------------------------------------------------|
+| A setting the active profile doesn't set               | differs from the base         | `sam base save` keeps it                           |
+| A setting the active profile sets                      | differs from profile `<name>` | `sam use <name>` restores it, or change the config |
+| The profile in the config changed after it was applied | profile `<name>` has changed  | `sam use <name>` applies it                        |
+
+`sam use` saves the active profile, the hash of the settings it applies, and those settings themselves in
+`active.json`. The live state is compared with the settings that were applied, so a config edit shows up as "has
+changed" and not as a list of settings that differ from the profile.
+
+Reading the state needs no root:
+
+- Power per source from `pmset -g custom`, not `pmset -g`, which shows only the active source and mixes in notes such
+  as "sleep prevented by …".
+- `disablesleep` from `pmset -g`: `SleepDisabled 1` when on; missing means off.
+- The power source and battery from `pmset -g ps`; the lid from `ioreg -r -k AppleClamshellState -d 1`.
+- SSH from `launchctl print system/com.openssh.sshd`: found is on, "Could not find service" is off.
+
+## Switching
+
+`sam use <profile>` applies the base plus the profile: it writes the `pmset` values that differ from the expected
+state through the helper, turns SSH on or off, and writes the Claude Code settings file. It refuses without `--force`:
+
+- when the live settings differ from the base, or from the active profile while switching to another one, so a change
+  made by hand is never lost unseen. `sam use` with the active profile re-applies it, which is the fix for a setting
+  that differs from it;
+- over SSH (`SSH_CONNECTION` set), when the target profile turns SSH off, or would let the Mac sleep in its current
+  state: the lid is closed and the profile allows lid-closed sleep, or idle sleep is on.
+
+## Root helper and sudoers rule
+
+`pmset` and Remote Login need root, and switching from Herdr or from the watcher can't ask for a password. `sam
+install` asks for it once, through `sudo`, and installs:
+
+- `/usr/local/libexec/specs-agentic-mode-helper`: a small POSIX shell script embedded in the binary, `root:wheel`
+  `0755`, with a version line. It accepts only `pmset <-a|-b|-c> <key> <integer>…` for the base's keys and
+  `disablesleep`, `ssh on|off`, `sleepnow`, `wake-at "<MM/dd/yy HH:mm:ss>"` and `wake-cancel` (for `pmset schedule
+  wake` with the owner `specs-agentic-mode`). `install` refuses when `/usr/local` or `/usr/local/libexec` is
+  writable by anyone but root: whoever can write there can replace the helper.
+- `/etc/sudoers.d/specs-agentic-mode`, checked with `visudo -cf` before it's moved into place:
+  `<user> ALL=(root) NOPASSWD: /usr/local/libexec/specs-agentic-mode-helper *`. The rule never points at the
+  Homebrew binary: anything running as the user can replace that.
+
+`sam` runs the helper with `sudo -n`. `status` warns when the installed helper is older than the embedded one.
+
+SSH is `systemsetup -setremotelogin on|off` in the helper. When that needs Full Disk Access, the helper falls back to
+`launchctl enable|disable system/com.openssh.sshd` with `bootstrap|bootout` of
+`/System/Library/LaunchDaemons/ssh.plist`.
+
+`sam uninstall` restores the base through the helper, cancels pending wake-ups, and removes the helper, the rule, the
+launchd agent, the Claude Code settings file and the state. Restoring uses the base, never `pmset restoredefaults`
+(factory settings) or a copied `com.apple.PowerManagement.*.plist` (macOS also keeps the settings in memory).
+
+## The Claude Code settings file
+
+Claude Code's `--settings` is the "flag" settings source, above user settings, and `enabledPlugins` merges per
+plugin id, so `{"enabledPlugins": {"crit@<marketplace>": false}}` disables that plugin, hooks included, for the
+session. `skillOverrides` doesn't cover plugin skills, and no environment variable disables a plugin.
+
+`sam use` writes `$XDG_STATE_HOME/specs-agentic-mode/claude-settings.json` from the profile's `claude` plugins, or
+deletes it when the profile has none. A `claude` shell function passes `--settings` when the file exists.
+`~/.claude/settings.json` is never touched. The file is part of the difference check: missing, extra or different
+counts as a difference from the profile.
+
+## The watcher
+
+The launchd agent `nl.specs.agentic-mode.watch` in `~/Library/LaunchAgents` runs `sam watch`, which keeps running.
+It reacts to power source changes from `pmset -g pslog`, and checks the adapter, the battery, the lid and the
+differences every 30 seconds. It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes
+`lid_closed: awake_on_power` follow the power source:
+
+| Situation                                  | On battery | Adapter there   | `server` does                   |
+|--------------------------------------------|------------|-----------------|---------------------------------|
+| Power cut (router off too)                 | yes        | yes (link down) | keeps running, then `power_cut` |
+| Adapter unplugged at the desk, still on AC | no         | no              | nothing                         |
+| Unplugged and taken along                  | yes        | no              | switches to `laptop`            |
+
+macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
+
+## The alias
+
+The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both
+names in the bash, zsh and fish scripts.
 
 ## Decisions
 
-| Decision | Why |
-|----------|-----|
-|          |     |
+| Decision                                                      | Why                                                                                    |
+|---------------------------------------------------------------|----------------------------------------------------------------------------------------|
+| Profiles in a config, not fixed modes                         | What a Mac should do differs per person, per Mac and per place                         |
+| A profile builds on the base                                  | `laptop: {}` restores the Mac exactly, and a profile only says what it changes         |
+| The base is saved once and changed only by `base save`        | The Mac's own settings can't be lost by a second `install` or a switch                 |
+| Read `pmset -g custom`, not `pmset -g`                        | `pmset -g` shows only the active power source and mixes in notes                       |
+| A root helper with fixed arguments behind a sudoers rule      | Switching can't ask for a password; the rule grants only what the helper accepts       |
+| The helper in `/usr/local/libexec`, not the Homebrew binary   | The user can replace the Homebrew binary; a root-owned path they can't                 |
+| Write only the `pmset` values that differ                     | Fewer writes, and a re-applied profile touches nothing that's already right            |
+| Refuse to switch over a difference unless `--force`           | A change made by hand is never lost unseen                                             |
+| Refuse to cut off the SSH session that runs `use`             | A switch over the VPN must not lock the user out                                       |
+| `--settings` for Claude Code, never `~/.claude/settings.json` | The user's own settings stay theirs; the flag source disables a plugin with its hooks  |
+| A bare plugin name matches every marketplace                  | The defaults can name crit without naming a marketplace                                |
+| A launchd agent, not a daemon                                 | It runs as the user, reads the user's config, and reaches root only through the helper |
 
 ## CLI
 
-| Command                                | What it does                      |
-|----------------------------------------|-----------------------------------|
-| `specs-agentic-mode version`           | Print the version                 |
-| `specs-agentic-mode --version`         | Same as `version --dont-prettify` |
-| `specs-agentic-mode --debug <command>` | Write debug diagnostics to stderr |
+| Command                                | What it does                                                                               |
+|----------------------------------------|--------------------------------------------------------------------------------------------|
+| `sam install`                          | Saves the base, installs the root helper, the sudoers rule and the watcher's launchd agent |
+| `sam use <profile> [--force]`          | Switches to a profile                                                                      |
+| `sam profiles [--json]`                | Lists the profiles and the active one                                                      |
+| `sam status [--json]`                  | The active profile, the live settings, and where they differ                               |
+| `sam base save`                        | Takes changes made by hand into the base                                                   |
+| `sam watch`                            | Run by launchd: switches automatically on power, adapter, battery and lid events           |
+| `sam uninstall [--force]`              | Restores the base and removes everything `install` added                                   |
+| `sam completion bash\|zsh\|fish`       | Shell completion for both names, including profile names                                   |
+| `specs-agentic-mode version`           | Print the version                                                                          |
+| `specs-agentic-mode --version`         | Same as `version --dont-prettify`                                                          |
+| `specs-agentic-mode --debug <command>` | Write debug diagnostics to stderr                                                          |
 
 ## Package structure
 
@@ -27,7 +177,13 @@ specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 └── internal/
     ├── cmd/         # one file per Cobra command
-    ├── config/      # finds and decodes specs-agentic-mode.yml
+    ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
+    ├── mac/         # reads the live state: pmset, ioreg and launchctl, and their parsers
+    ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
+    ├── state/       # the state directory: the base, the active profile
+    ├── helper/      # the embedded root helper and the sudoers rule
+    ├── claude/      # the Claude Code settings file
+    ├── watch/       # the watcher
     ├── infra/       # the Runner every program runs through
     │   └── infratest/   # the fake Runner for the tests
     └── util/
