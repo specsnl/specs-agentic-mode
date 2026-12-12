@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -40,7 +41,7 @@ func newHarness(t *testing.T) *harness {
 	home := t.TempDir()
 	m := mactest.New()
 
-	return &harness{
+	h := &harness{
 		t:      t,
 		runner: &infratest.Runner{Handle: m.Handle},
 		mac:    m,
@@ -50,6 +51,33 @@ func newHarness(t *testing.T) *harness {
 		now:    time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
 		uid:    501,
 	}
+
+	m.Other = h.root
+
+	return h
+}
+
+// root does what the install and uninstall scripts would do as root, to the
+// test's helper path.
+func (h *harness) root(c infratest.Call) ([]byte, error) {
+	args := c.Command.Args
+	if c.Command.Name != "/usr/bin/sudo" || len(args) < 3 || args[0] != "/bin/sh" {
+		return nil, nil
+	}
+
+	switch args[2] {
+	case helper.InstallScript:
+		script, err := os.ReadFile(args[4])
+		if err != nil {
+			return nil, err
+		}
+
+		return nil, os.WriteFile(h.helper, script, 0o600)
+	case helper.UninstallScript:
+		return nil, os.Remove(h.helper)
+	}
+
+	return nil, nil
 }
 
 // sudoCalls returns the scripts run as root through sudo, which may ask for

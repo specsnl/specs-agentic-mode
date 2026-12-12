@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -242,4 +243,22 @@ func b2i(b bool) int {
 	}
 
 	return 0
+}
+
+// Take copies the setting id from src into dst: how base save takes a value
+// changed by hand into the base.
+func Take(dst *mac.Settings, src mac.Settings, id string) {
+	switch id {
+	case DisableSleep:
+		dst.DisableSleep = src.DisableSleep
+	case SSH:
+		dst.SSH = src.SSH
+	default:
+		source, key, _ := strings.Cut(id, ".")
+		if v, ok := src.Power[mac.Source(source)][key]; ok {
+			if values, ok := dst.Power[mac.Source(source)]; ok {
+				values[key] = v
+			}
+		}
+	}
 }

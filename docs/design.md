@@ -24,7 +24,8 @@ A setting changed by hand, in System Settings or with `pmset`, is reported, neve
 only says what it changes; every setting it leaves out comes from the base. So `laptop: {}` is "the Mac as it was",
 and switching to it restores the base exactly.
 
-The base is never overwritten by `install`, and `install` refuses to save one that already looks like a server
+`install` then applies `fallback_profile`, which for the default `laptop` changes nothing, and makes it the active
+profile. The base is never overwritten by `install`, and `install` refuses to save one that already looks like a server
 (idle sleep off and lid-closed sleep off): the base must be the Mac's own settings. `sam base save` is the only way
 to change it later, and only for the settings the active profile doesn't set.
 

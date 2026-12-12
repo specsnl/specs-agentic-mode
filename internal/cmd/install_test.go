@@ -38,7 +38,7 @@ func TestInstall(t *testing.T) {
 			}
 		}
 
-		return nil, nil
+		return h.root(c)
 	}
 
 	stdout, stderr, err := h.run("install")

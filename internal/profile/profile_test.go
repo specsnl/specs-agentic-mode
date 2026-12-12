@@ -266,3 +266,19 @@ func TestSteps(t *testing.T) {
 		t.Errorf("Steps to the base = %q\nwant %q", got, want)
 	}
 }
+
+func TestTake(t *testing.T) {
+	base := mactest.Laptop().Settings
+	live := base.Clone()
+	live.Power[mac.Battery]["displaysleep"] = 7
+	live.SSH = true
+	live.DisableSleep = true
+
+	for _, id := range []string{"battery.displaysleep", profile.SSH, profile.DisableSleep} {
+		profile.Take(&base, live, id)
+	}
+
+	if !reflect.DeepEqual(base, live) {
+		t.Errorf("Take = %+v, want %+v", base, live)
+	}
+}

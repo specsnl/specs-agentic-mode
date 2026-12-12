@@ -190,9 +190,12 @@ func newRootCmd(d deps) *cobra.Command {
 	cmd.PersistentFlags().Bool(flagDebug, false, "Write debug diagnostics to stderr")
 
 	cmd.AddCommand(
+		newBaseCmd(d),
 		newInstallCmd(d),
+		newProfilesCmd(d),
 		newStatusCmd(d),
 		newUninstallCmd(d),
+		newUseCmd(d),
 		newVersionCmd(),
 		newWatchCmd(),
 	)

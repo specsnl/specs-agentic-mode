@@ -72,13 +72,7 @@ Run it again to update the helper after an upgrade.`,
 			fmt.Fprintf(out, "Wrote the watcher's launchd agent %s.\n", plist)
 
 			if w.active == nil {
-				p, err := w.cfg.Profile(w.cfg.FallbackProfile)
-				if err != nil {
-					return err
-				}
-
-				a := state.Active{Profile: w.cfg.FallbackProfile, Hash: p.Hash(), Applied: p.Settings(), Since: d.clock()}
-				if err := w.store.SaveActive(a); err != nil {
+				if err := d.useFallback(cmd, w); err != nil {
 					return err
 				}
 			}
@@ -88,6 +82,34 @@ Run it again to update the helper after an upgrade.`,
 			return nil
 		},
 	}
+}
+
+// useFallback makes fallback_profile the active profile: applied over the base
+// just saved, which for the default laptop changes nothing.
+func (d deps) useFallback(cmd *cobra.Command, w *world) error {
+	name := w.cfg.FallbackProfile
+
+	p, err := w.cfg.Profile(name)
+	if err != nil {
+		return err
+	}
+
+	base, err := w.store.LoadBase()
+	if err != nil {
+		return err
+	}
+
+	w.base = &base
+
+	steps, err := d.switchTo(cmd, w, name, p)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(cmd.OutOrStdout(), "The active profile is %s.\n", name)
+	writeSteps(cmd.OutOrStdout(), steps)
+
+	return nil
 }
 
 // saveBase saves the live settings as the base, unless there is one.

@@ -1,0 +1,5 @@
+Switched to server.
+  pmset -c sleep 0 standby 0 disksleep 0 powernap 0 displaysleep 5
+  pmset -b sleep 0 standby 0 disksleep 0 powernap 0 displaysleep 5
+  pmset -a disablesleep 1
+  ssh on

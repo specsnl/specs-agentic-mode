@@ -1,0 +1,2 @@
+Took battery.displaysleep 9 into the base (was 2).
+Left ssh: profile hybrid sets it to on; change it in the config (~/.config/specs-agentic-mode/specs-agentic-mode.yml), or `sam use hybrid` restores it.
