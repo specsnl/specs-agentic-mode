@@ -13,7 +13,9 @@ brew install specsnl/tap/specs-agentic-mode
 
 The cask links the binary twice, as `specs-agentic-mode` and as `sam`, and installs the bash, zsh and fish
 completions for both names; see [Homebrew's shell completion guide](https://docs.brew.sh/Shell-Completion) if your
-shell doesn't pick them up. `specsnl/tap/specs-agentic-mode@rc` tracks the newest tag, release candidates included.
+shell doesn't pick them up. fish loads completions by command name, so for `sam` also run
+`sam completion fish > ~/.config/fish/completions/sam.fish`. `specsnl/tap/specs-agentic-mode@rc` tracks the newest
+tag, release candidates included.
 
 ## Set it up once: `sam install`
 

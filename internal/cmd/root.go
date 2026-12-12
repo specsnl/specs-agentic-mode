@@ -189,8 +189,12 @@ func newRootCmd(d deps) *cobra.Command {
 
 	cmd.PersistentFlags().Bool(flagDebug, false, "Write debug diagnostics to stderr")
 
+	// Our own completion command registers the aliases too.
+	cmd.CompletionOptions.DisableDefaultCmd = true
+
 	cmd.AddCommand(
 		newBaseCmd(d),
+		newCompletionCmd(),
 		newInstallCmd(d),
 		newProfilesCmd(d),
 		newStatusCmd(d),
