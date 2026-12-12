@@ -106,6 +106,9 @@ Rulesets.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
   (`mactest.Mac`) that answers `pmset`, `ioreg` and `launchctl`.
+- **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
+  checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
+  can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`.
 - **Every command checks the live settings first** (`check.go`) and prints the differences to stderr. A command
   that reports them itself, or touches nothing, sets the `annotationNoCheck` annotation.
 - **Parsers are tested on captured real output** in `internal/mac/testdata`, with placeholder values only: no
@@ -131,7 +134,8 @@ specs-agentic-mode/
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
-    ├── helper/      # the root helper: where it's installed and its version
+    ├── helper/      # the root helper (helper.sh, embedded), its sudoers rule and install scripts
+    ├── launchd/     # the watcher's launchd agent
     ├── mac/         # reads the live state: pmset, ioreg and launchctl, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences

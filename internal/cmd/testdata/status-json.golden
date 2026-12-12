@@ -55,7 +55,8 @@
   },
   "helper": {
     "path": "$HOME/helper",
-    "version": 1
+    "version": 1,
+    "embedded": 1
   },
   "automatic_switches": {
     "away": null,

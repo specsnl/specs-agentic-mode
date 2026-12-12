@@ -1,0 +1,7 @@
+Restored the base:
+  pmset -c sleep 1 standby 1 disksleep 10 powernap 1 displaysleep 10
+  pmset -b sleep 1 standby 1 disksleep 10 powernap 1 displaysleep 2
+  pmset -a disablesleep 0
+  ssh off
+Removing the root helper and its sudoers rule; sudo may ask for your password.
+Removed the helper, the sudoers rule, the launchd agent and $HOME/.local/state/specs-agentic-mode.

@@ -5,6 +5,7 @@ package mactest
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -12,10 +13,15 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 )
 
-// Mac is a fake Mac. Handle answers the reads; Other answers every other call.
+// Mac is a fake Mac. Handle answers the reads, and does what the root helper
+// would for `sudo -n <helper> ...`; Other answers every other call.
 type Mac struct {
-	mu    sync.Mutex
-	state mac.State
+	mu          sync.Mutex
+	state       mac.State
+	helperCalls [][]string
+
+	// HelperError fails every helper call, as a missing sudoers rule would.
+	HelperError error
 
 	// Other answers the calls that aren't reads; nil answers them with nothing.
 	Other func(c infratest.Call) ([]byte, error)
@@ -87,11 +93,70 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		return []byte("system/com.openssh.sshd = {\n}\n"), nil
 	}
 
+	if args := c.Command.Args; c.Command.Name == "/usr/bin/sudo" && len(args) >= 3 && args[0] == "-n" {
+		return nil, m.helper(args[2:])
+	}
+
 	if m.Other != nil {
 		return m.Other(c)
 	}
 
 	return nil, nil
+}
+
+// HelperCalls returns the helper commands the Mac ran, in order.
+func (m *Mac) HelperCalls() [][]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.helperCalls)
+}
+
+// helper does what the root helper would do with args.
+func (m *Mac) helper(args []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.HelperError != nil {
+		return m.HelperError
+	}
+
+	m.helperCalls = append(m.helperCalls, slices.Clone(args))
+
+	switch args[0] {
+	case "pmset":
+		sources := []mac.Source{mac.Power, mac.Battery}
+
+		switch args[1] {
+		case "-c":
+			sources = []mac.Source{mac.Power}
+		case "-b":
+			sources = []mac.Source{mac.Battery}
+		}
+
+		for i := 2; i+1 < len(args); i += 2 {
+			v, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				return err
+			}
+
+			if args[i] == "disablesleep" {
+				m.state.Settings.DisableSleep = v == 1
+
+				continue
+			}
+
+			for _, src := range sources {
+				if values, ok := m.state.Settings.Power[src]; ok {
+					values[args[i]] = v
+				}
+			}
+		}
+	case "ssh":
+		m.state.Settings.SSH = args[1] == "on"
+	}
+
+	return nil
 }
 
 func custom(s mac.Settings) []byte {

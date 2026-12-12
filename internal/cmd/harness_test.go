@@ -31,6 +31,7 @@ type harness struct {
 	home   string
 	helper string
 	now    time.Time
+	uid    int
 }
 
 func newHarness(t *testing.T) *harness {
@@ -47,7 +48,22 @@ func newHarness(t *testing.T) *harness {
 		home:   home,
 		helper: filepath.Join(home, "helper"),
 		now:    time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+		uid:    501,
 	}
+}
+
+// sudoCalls returns the scripts run as root through sudo, which may ask for
+// a password: not the helper's `sudo -n` calls.
+func (h *harness) sudoCalls() []infratest.Call {
+	var calls []infratest.Call
+
+	for _, c := range h.runner.Calls() {
+		if c.Command.Name == "/usr/bin/sudo" && c.Interactive {
+			calls = append(calls, c)
+		}
+	}
+
+	return calls
 }
 
 // store is the test's state directory.
@@ -105,6 +121,10 @@ func (h *harness) run(args ...string) (string, string, error) {
 		getenv:     func(key string) string { return h.env[key] },
 		now:        func() time.Time { return h.now },
 		helperPath: h.helper,
+		user:       func() (string, int, error) { return "alice", h.uid, nil },
+		executable: func() (string, error) {
+			return "/opt/homebrew/Caskroom/specs-agentic-mode/0.1.0/specs-agentic-mode", nil
+		},
 	})
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)

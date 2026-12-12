@@ -9,9 +9,11 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -53,6 +55,46 @@ type deps struct {
 
 	// helperPath is where the root helper is installed; empty is helper.Path.
 	helperPath string
+
+	// user is the user running sam, and their uid; nil is the process's.
+	user func() (string, int, error)
+
+	// executable is the path of the running binary; nil is os.Executable.
+	executable func() (string, error)
+}
+
+func (d deps) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+
+	return time.Now()
+}
+
+func (d deps) currentUser() (string, int, error) {
+	if d.user != nil {
+		return d.user()
+	}
+
+	u, err := user.Current()
+	if err != nil {
+		return "", 0, fmt.Errorf("look up the current user: %w", err)
+	}
+
+	return u.Username, os.Getuid(), nil
+}
+
+func (d deps) exe() (string, error) {
+	if d.executable != nil {
+		return d.executable()
+	}
+
+	path, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find the running binary: %w", err)
+	}
+
+	return path, nil
 }
 
 func (d deps) env(key string) string {
@@ -148,8 +190,11 @@ func newRootCmd(d deps) *cobra.Command {
 	cmd.PersistentFlags().Bool(flagDebug, false, "Write debug diagnostics to stderr")
 
 	cmd.AddCommand(
+		newInstallCmd(d),
 		newStatusCmd(d),
+		newUninstallCmd(d),
 		newVersionCmd(),
+		newWatchCmd(),
 	)
 
 	return cmd

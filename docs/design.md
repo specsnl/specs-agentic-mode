@@ -182,6 +182,7 @@ specs-agentic-mode/
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
     ├── state/       # the state directory: the base, the active profile
     ├── helper/      # the embedded root helper and the sudoers rule
+    ├── launchd/     # the watcher's launchd agent
     ├── claude/      # the Claude Code settings file
     ├── watch/       # the watcher
     ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults

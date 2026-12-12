@@ -232,3 +232,37 @@ func TestDifference_String(t *testing.T) {
 		}
 	}
 }
+
+func TestSteps(t *testing.T) {
+	base := mactest.Laptop().Settings
+
+	if steps := profile.Steps(base, base); steps != nil {
+		t.Errorf("Steps to the same settings = %q, want none", steps)
+	}
+
+	server := profile.Expect(base, settings(t, "", "server"), mac.Power).Settings
+
+	want := [][]string{
+		{"pmset", "-c", "sleep", "0", "standby", "0", "disksleep", "0", "powernap", "0", "displaysleep", "5"},
+		{"pmset", "-b", "sleep", "0", "standby", "0", "disksleep", "0", "powernap", "0", "displaysleep", "5"},
+		{"pmset", "-a", "disablesleep", "1"},
+		{"ssh", "on"},
+	}
+	if got := profile.Steps(base, server); !reflect.DeepEqual(got, want) {
+		t.Errorf("Steps to server = %q\nwant %q", got, want)
+	}
+
+	// Back to the base: only what differs.
+	live := server.Clone()
+	live.Power[mac.Battery]["displaysleep"] = 2
+
+	want = [][]string{
+		{"pmset", "-c", "sleep", "1", "standby", "1", "disksleep", "10", "powernap", "1", "displaysleep", "10"},
+		{"pmset", "-b", "sleep", "1", "standby", "1", "disksleep", "10", "powernap", "1"},
+		{"pmset", "-a", "disablesleep", "0"},
+		{"ssh", "off"},
+	}
+	if got := profile.Steps(live, base); !reflect.DeepEqual(got, want) {
+		t.Errorf("Steps to the base = %q\nwant %q", got, want)
+	}
+}

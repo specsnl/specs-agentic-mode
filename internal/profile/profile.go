@@ -197,3 +197,49 @@ func OnOff(b bool) string {
 
 	return "off"
 }
+
+// Steps returns the helper calls that take the Mac's settings from live to
+// want: only the values that differ, one pmset call per power source, and SSH
+// last, so a switch that turns it off has done everything else first.
+func Steps(live, want mac.Settings) [][]string {
+	var steps [][]string
+
+	for _, src := range mac.Sources {
+		step := []string{"pmset", src.Flag()}
+
+		for _, key := range mac.PowerKeys {
+			v, ok := want.Power[src][key]
+			if !ok {
+				continue
+			}
+
+			if got, has := live.Power[src][key]; has && got == v {
+				continue
+			}
+
+			step = append(step, key, strconv.Itoa(v))
+		}
+
+		if len(step) > 2 {
+			steps = append(steps, step)
+		}
+	}
+
+	if live.DisableSleep != want.DisableSleep {
+		steps = append(steps, []string{"pmset", "-a", DisableSleep, strconv.Itoa(b2i(want.DisableSleep))})
+	}
+
+	if live.SSH != want.SSH {
+		steps = append(steps, []string{"ssh", OnOff(want.SSH)})
+	}
+
+	return steps
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}

@@ -70,6 +70,9 @@ type statusHelper struct {
 
 	// Version is the installed helper's; 0 when it isn't installed.
 	Version int `json:"version"`
+
+	// Embedded is the version this sam installs.
+	Embedded int `json:"embedded"`
 }
 
 type statusSwitches struct {
@@ -106,7 +109,7 @@ func (d deps) status(w *world) (status, error) {
 		Supply:      w.live.Supply,
 		Lid:         w.live.Lid,
 		Settings:    w.live.Settings,
-		Helper:      statusHelper{Path: d.helper()},
+		Helper:      statusHelper{Path: d.helper(), Embedded: helper.Version},
 		Differences: w.diffs,
 		Warnings:    []string{},
 	}
@@ -121,6 +124,11 @@ func (d deps) status(w *world) (status, error) {
 	}
 
 	st.Helper.Version = version
+
+	if version > 0 && version < helper.Version {
+		st.Warnings = append(st.Warnings, fmt.Sprintf(
+			"the installed helper is version %d, older than this sam's %d: `sam install` updates it", version, helper.Version))
+	}
 
 	if w.base != nil {
 		st.Base = &w.base.Settings
