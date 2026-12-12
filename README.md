@@ -44,6 +44,22 @@ profiles:
     display_sleep_minutes: { battery: 2 }
 ```
 
+## Claude Code plugins
+
+A profile can turn Claude Code plugins off or on, such as crit, which waits for a review in the browser that nobody
+at a server answers. `sam use` writes them to `~/.local/state/specs-agentic-mode/claude-settings.json`, or deletes the
+file when the profile has none; `~/.claude/settings.json` is never touched. Add this function to `~/.zshrc` so every
+new `claude` session gets the file through `--settings`:
+
+```zsh
+claude() {
+  local s="${XDG_STATE_HOME:-$HOME/.local/state}/specs-agentic-mode/claude-settings.json"
+  if [[ -f $s ]]; then command claude --settings "$s" "$@"; else command claude "$@"; fi
+}
+```
+
+Running sessions keep their plugins until they restart.
+
 ## Development
 
 Every command runs through [Task](https://taskfile.dev) and Docker; see [AGENTS.md](AGENTS.md).

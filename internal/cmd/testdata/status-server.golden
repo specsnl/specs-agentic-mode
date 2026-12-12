@@ -1,8 +1,9 @@
-Profile:       server: At home on ethernet and power, reachable from anywhere
-Power source:  power, battery 80%
-Lid:           closed
-SSH:           on
-Helper:        version 1
+Profile:         server: At home on ethernet and power, reachable from anywhere
+Power source:    power, battery 80%
+Lid:             closed
+SSH:             on
+Claude plugins:  your own settings
+Helper:          version 1
 
 Setting       power  battery
 sleep         0      0

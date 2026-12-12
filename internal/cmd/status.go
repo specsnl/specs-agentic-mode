@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -91,6 +92,10 @@ type status struct {
 	Lid      mac.Lid      `json:"lid"`
 	Settings mac.Settings `json:"settings"`
 
+	// ClaudePlugins is the Claude Code settings file's plugins; null without
+	// the file.
+	ClaudePlugins claude.Plugins `json:"claude_plugins"`
+
 	// Base is the Mac's own settings; nil before install.
 	Base *mac.Settings `json:"base"`
 
@@ -105,13 +110,14 @@ type status struct {
 
 func (d deps) status(w *world) (status, error) {
 	st := status{
-		Installed:   w.installed(),
-		Supply:      w.live.Supply,
-		Lid:         w.live.Lid,
-		Settings:    w.live.Settings,
-		Helper:      statusHelper{Path: d.helper(), Embedded: helper.Version},
-		Differences: w.diffs,
-		Warnings:    []string{},
+		Installed:     w.installed(),
+		Supply:        w.live.Supply,
+		Lid:           w.live.Lid,
+		Settings:      w.live.Settings,
+		ClaudePlugins: w.claudeLive,
+		Helper:        statusHelper{Path: d.helper(), Embedded: helper.Version},
+		Differences:   w.diffs,
+		Warnings:      []string{},
 	}
 
 	if st.Differences == nil {
@@ -181,6 +187,7 @@ func writeStatus(out io.Writer, st status) {
 	fmt.Fprintf(tw, "Power source:\t%s\n", supply(st.Supply))
 	fmt.Fprintf(tw, "Lid:\t%s\n", lid(st.Lid))
 	fmt.Fprintf(tw, "SSH:\t%s\n", profile.OnOff(st.Settings.SSH))
+	fmt.Fprintf(tw, "Claude plugins:\t%s\n", claudeLine(st.ClaudePlugins))
 	fmt.Fprintf(tw, "Helper:\t%s\n", helperLine(st.Helper))
 	tw.Flush() //nolint:errcheck,gosec // as fmt.Fprint
 
@@ -273,6 +280,14 @@ func lid(l mac.Lid) string {
 	default:
 		return "open"
 	}
+}
+
+func claudeLine(p claude.Plugins) string {
+	if p == nil {
+		return "your own settings"
+	}
+
+	return p.String()
 }
 
 func helperLine(h statusHelper) string {

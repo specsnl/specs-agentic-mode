@@ -1,8 +1,9 @@
-Profile:       hybrid: At the office, controllable from your phone
-Power source:  power, battery 80%
-Lid:           open
-SSH:           on
-Helper:        version 1
+Profile:         hybrid: At the office, controllable from your phone
+Power source:    power, battery 80%
+Lid:             open
+SSH:             on
+Claude plugins:  your own settings
+Helper:          version 1
 
 Setting       power  battery
 sleep         30     0

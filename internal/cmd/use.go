@@ -3,10 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -86,6 +88,10 @@ a change made by hand.`,
 
 			writeSteps(out, steps)
 
+			if slices.ContainsFunc(steps, func(step []string) bool { return step[0] == "claude" }) {
+				fmt.Fprintln(out, "New Claude Code sessions get these plugins; running sessions keep theirs until they restart.")
+			}
+
 			return nil
 		},
 	}
@@ -103,6 +109,8 @@ func refuseOverDifferences(w *world, target string) error {
 
 	for _, diff := range w.diffs {
 		switch {
+		// The Claude Code settings file is sam's own: nobody's change is lost.
+		case diff.Setting == profile.Claude:
 		case diff.Kind == profile.KindBase,
 			diff.Kind == profile.KindProfile && diff.Profile != target:
 			blocking = append(blocking, diff)
@@ -166,6 +174,17 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 	steps, err := d.apply(cmd.Context(), cmd, w.live.Settings, exp.Settings)
 	if err != nil {
 		return nil, err
+	}
+
+	plugins := w.claudeWant(p.Claude)
+
+	changed, err := claude.Write(claude.Path(w.store), plugins)
+	if err != nil {
+		return nil, err
+	}
+
+	if changed {
+		steps = append(steps, []string{"claude", "plugins:", plugins.String()})
 	}
 
 	again := w.active != nil && w.active.Profile == name
