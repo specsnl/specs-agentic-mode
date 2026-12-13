@@ -1,0 +1,79 @@
+{
+  "installed": true,
+  "profile": {
+    "name": "hybrid",
+    "description": "At the office, controllable from your phone",
+    "since": "2026-12-01T09:00:00Z"
+  },
+  "supply": {
+    "source": "power",
+    "battery_percent": 80
+  },
+  "lid": {
+    "present": true,
+    "closed": false
+  },
+  "settings": {
+    "power": {
+      "battery": {
+        "disksleep": 0,
+        "displaysleep": 2,
+        "powernap": 0,
+        "sleep": 0,
+        "standby": 0
+      },
+      "power": {
+        "disksleep": 0,
+        "displaysleep": 10,
+        "powernap": 0,
+        "sleep": 0,
+        "standby": 0
+      }
+    },
+    "disablesleep": true,
+    "ssh": false
+  },
+  "base": {
+    "power": {
+      "battery": {
+        "disksleep": 10,
+        "displaysleep": 2,
+        "powernap": 1,
+        "sleep": 1,
+        "standby": 1
+      },
+      "power": {
+        "disksleep": 10,
+        "displaysleep": 10,
+        "powernap": 1,
+        "sleep": 1,
+        "standby": 1
+      }
+    },
+    "disablesleep": false,
+    "ssh": false
+  },
+  "helper": {
+    "path": "$HOME/helper",
+    "version": 1,
+    "embedded": 1
+  },
+  "automatic_switches": {
+    "away": null,
+    "power_cut": null,
+    "low_battery": {
+      "min_battery_percent": 20,
+      "switch_to": "laptop"
+    }
+  },
+  "differences": [
+    {
+      "kind": "profile",
+      "setting": "ssh",
+      "live": "off",
+      "expected": "on",
+      "profile": "hybrid"
+    }
+  ],
+  "warnings": []
+}

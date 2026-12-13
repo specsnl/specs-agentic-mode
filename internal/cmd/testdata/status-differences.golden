@@ -1,0 +1,23 @@
+Profile:       hybrid: At the office, controllable from your phone
+Power source:  power, battery 80%
+Lid:           open
+SSH:           on
+Helper:        version 1
+
+Setting       power  battery
+sleep         30     0
+standby       0      0
+disksleep     0      0
+powernap      0      0
+displaysleep  10     7
+disablesleep  on
+
+Automatic switches:
+  away:         off
+  power_cut:    off
+  low_battery:  to laptop below 20%
+
+Differences:
+  - power.sleep is 30, differs from profile hybrid (0): `sam use hybrid` restores it, or change the config
+  - battery.displaysleep is 7, differs from the base (2): `sam base save` keeps it
+  - profile hybrid has changed since it was applied: `sam use hybrid` applies it

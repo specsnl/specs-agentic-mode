@@ -2,26 +2,139 @@ package cmd
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/mac/mactest"
+	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 // harness runs specs-agentic-mode the way main does, on fakes: every program a
-// command runs goes to runner, which records it and answers through its Handle.
+// command runs goes to runner, which records it and answers through its Handle,
+// by default from mac, a fake laptop. HOME is a temporary directory, so the
+// config and the state are the test's own.
 type harness struct {
 	t *testing.T
 
 	stdin  string
 	runner *infratest.Runner
+	mac    *mactest.Mac
+	env    map[string]string
+	home   string
+	helper string
+	now    time.Time
+	uid    int
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 
-	return &harness{t: t, runner: &infratest.Runner{}}
+	home := t.TempDir()
+	m := mactest.New()
+
+	h := &harness{
+		t:      t,
+		runner: &infratest.Runner{Handle: m.Handle},
+		mac:    m,
+		env:    map[string]string{"HOME": home},
+		home:   home,
+		helper: filepath.Join(home, "helper"),
+		now:    time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+		uid:    501,
+	}
+
+	m.Other = h.root
+
+	return h
+}
+
+// root does what the install and uninstall scripts would do as root, to the
+// test's helper path.
+func (h *harness) root(c infratest.Call) ([]byte, error) {
+	args := c.Command.Args
+	if c.Command.Name != "/usr/bin/sudo" || len(args) < 3 || args[0] != "/bin/sh" {
+		return nil, nil
+	}
+
+	switch args[2] {
+	case helper.InstallScript:
+		script, err := os.ReadFile(args[4])
+		if err != nil {
+			return nil, err
+		}
+
+		return nil, os.WriteFile(h.helper, script, 0o600)
+	case helper.UninstallScript:
+		return nil, os.Remove(h.helper)
+	}
+
+	return nil, nil
+}
+
+// sudoCalls returns the scripts run as root through sudo, which may ask for
+// a password: not the helper's `sudo -n` calls.
+func (h *harness) sudoCalls() []infratest.Call {
+	var calls []infratest.Call
+
+	for _, c := range h.runner.Calls() {
+		if c.Command.Name == "/usr/bin/sudo" && c.Interactive {
+			calls = append(calls, c)
+		}
+	}
+
+	return calls
+}
+
+// store is the test's state directory.
+func (h *harness) store() state.Store {
+	return state.Store{Dir: filepath.Join(h.home, ".local", "state", config.AppName)}
+}
+
+// writeConfig writes the config file.
+func (h *harness) writeConfig(yaml string) {
+	h.t.Helper()
+
+	dir := filepath.Join(h.home, ".config", config.AppName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, config.FileNames[0]), []byte(yaml), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// installed saves the fake Mac's settings as the base and makes name the active
+// profile, applied as the default config has it, with the Mac set to match.
+func (h *harness) installed(name string) {
+	h.t.Helper()
+
+	base := h.mac.State().Settings
+
+	if err := h.store().SaveBase(state.Base{Settings: base, SavedAt: h.now}); err != nil {
+		h.t.Fatal(err)
+	}
+
+	p := config.Default().Profiles[name]
+	if err := h.store().SaveActive(state.Active{Profile: name, Hash: p.Hash(), Applied: p.Settings(), Since: h.now}); err != nil {
+		h.t.Fatal(err)
+	}
+
+	exp := profile.Expect(base, p.Settings(), h.mac.State().Supply.Source)
+	h.mac.Set(func(st *mac.State) { st.Settings = exp.Settings })
+
+	if err := os.WriteFile(h.helper, []byte("#!/bin/sh\nHELPER_VERSION=1\n"), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // run executes args and returns what reached stdout and stderr, and the error
@@ -31,7 +144,16 @@ func (h *harness) run(args ...string) (string, string, error) {
 
 	var stdout, stderr bytes.Buffer
 
-	root := newRootCmd(deps{runner: h.runner})
+	root := newRootCmd(deps{
+		runner:     h.runner,
+		getenv:     func(key string) string { return h.env[key] },
+		now:        func() time.Time { return h.now },
+		helperPath: h.helper,
+		user:       func() (string, int, error) { return "alice", h.uid, nil },
+		executable: func() (string, error) {
+			return "/opt/homebrew/Caskroom/specs-agentic-mode/0.1.0/specs-agentic-mode", nil
+		},
+	})
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
 	root.SetIn(strings.NewReader(h.stdin))

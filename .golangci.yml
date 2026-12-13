@@ -21,6 +21,7 @@ linters:
       # itself need a working stream.
       exclude-functions:
         - fmt.Fprint
+        - fmt.Fprintf
         - fmt.Fprintln
 formatters:
   enable:

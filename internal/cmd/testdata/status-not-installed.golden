@@ -1,0 +1,20 @@
+Profile:       none: not installed, run `sam install`
+Power source:  power, battery 80%
+Lid:           open
+SSH:           off
+Helper:        not installed
+
+Setting       power  battery
+sleep         1      1
+standby       1      1
+disksleep     10     10
+powernap      1      1
+displaysleep  10     2
+disablesleep  off
+
+Automatic switches:
+  away:         off
+  power_cut:    off
+  low_battery:  off
+
+`sam install` saves these settings as the base.

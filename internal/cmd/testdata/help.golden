@@ -5,9 +5,16 @@ Usage:
   specs-agentic-mode [command]
 
 Available Commands:
+  base        Manage the base, the Mac's own settings every profile builds on
   completion  Generate the autocompletion script for the specified shell
   help        Help about any command
+  install     Save the base, and install the root helper, its sudoers rule and the watcher
+  profiles    List the profiles, and which one is active
+  status      Show the active profile and where the live settings differ from it
+  uninstall   Restore the base and remove everything install added
+  use         Switch to a profile
   version     Print the specs-agentic-mode version
+  watch       Run by launchd: switch automatically on power, adapter, battery and lid events
 
 Flags:
       --debug[=true|false]     Write debug diagnostics to stderr

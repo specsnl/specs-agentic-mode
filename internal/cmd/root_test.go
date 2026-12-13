@@ -36,7 +36,7 @@ func TestRoot_Help(t *testing.T) {
 			t.Fatalf("%v: %v, stderr %q", args, err, stderr)
 		}
 
-		assertGolden(t, "help", stdout)
+		cmd.AssertGolden(t, "help", stdout)
 	}
 }
 

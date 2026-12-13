@@ -5,6 +5,7 @@ package infratest
 import (
 	"context"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
@@ -44,6 +45,14 @@ func (r *Runner) Calls() []Call {
 
 	return slices.Clone(r.calls)
 }
+
+// ExitError is a program that exited with Code, as a Handle returns it.
+type ExitError struct{ Code int }
+
+func (e ExitError) Error() string { return "exit status " + strconv.Itoa(e.Code) }
+
+// ExitCode makes infra.ExitCode see the code.
+func (e ExitError) ExitCode() int { return e.Code }
 
 func (r *Runner) call(c Call) ([]byte, error) {
 	r.mu.Lock()

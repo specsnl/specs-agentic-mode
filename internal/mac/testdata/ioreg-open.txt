@@ -1,0 +1,9 @@
++-o IOPMrootDomain  <class IOPMrootDomain, id 0x100000000, registered, matched, active, busy 0 (1000 ms), retain 200>
+    {
+      "Standby Enabled" = Yes
+      "AppleClamshellCausesSleep" = No
+      "AppleClamshellState" = No
+      "SleepDisabled" = No
+      "IOSleepSupported" = Yes
+    }
+    

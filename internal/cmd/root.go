@@ -9,12 +9,18 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"os/user"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
+	"github.com/specsnl/specs-agentic-mode/internal/xdg"
 )
 
 const (
@@ -40,6 +46,71 @@ type deps struct {
 	// runner runs other programs; nil runs them as processes on the command's
 	// streams.
 	runner infra.Runner
+
+	// getenv reads the environment; nil is os.Getenv.
+	getenv xdg.Getenv
+
+	// now is the clock; nil is time.Now.
+	now func() time.Time
+
+	// helperPath is where the root helper is installed; empty is helper.Path.
+	helperPath string
+
+	// user is the user running sam, and their uid; nil is the process's.
+	user func() (string, int, error)
+
+	// executable is the path of the running binary; nil is os.Executable.
+	executable func() (string, error)
+}
+
+func (d deps) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+
+	return time.Now()
+}
+
+func (d deps) currentUser() (string, int, error) {
+	if d.user != nil {
+		return d.user()
+	}
+
+	u, err := user.Current()
+	if err != nil {
+		return "", 0, fmt.Errorf("look up the current user: %w", err)
+	}
+
+	return u.Username, os.Getuid(), nil
+}
+
+func (d deps) exe() (string, error) {
+	if d.executable != nil {
+		return d.executable()
+	}
+
+	path, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find the running binary: %w", err)
+	}
+
+	return path, nil
+}
+
+func (d deps) env(key string) string {
+	if d.getenv != nil {
+		return d.getenv(key)
+	}
+
+	return os.Getenv(key)
+}
+
+func (d deps) helper() string {
+	if d.helperPath != "" {
+		return d.helperPath
+	}
+
+	return helper.Path
 }
 
 // runnerFor is the Runner a command runs its programs through.
@@ -86,6 +157,10 @@ func newRootCmd(d deps) *cobra.Command {
 
 			slog.Debug("running", "command", cmd.CommandPath(), "version", Version)
 
+			if checks(cmd) {
+				d.warnDifferences(cmd)
+			}
+
 			return nil
 		},
 
@@ -115,7 +190,14 @@ func newRootCmd(d deps) *cobra.Command {
 	cmd.PersistentFlags().Bool(flagDebug, false, "Write debug diagnostics to stderr")
 
 	cmd.AddCommand(
+		newBaseCmd(d),
+		newInstallCmd(d),
+		newProfilesCmd(d),
+		newStatusCmd(d),
+		newUninstallCmd(d),
+		newUseCmd(d),
 		newVersionCmd(),
+		newWatchCmd(),
 	)
 
 	return cmd

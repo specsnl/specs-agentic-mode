@@ -1,4 +1,4 @@
-package cmd_test
+package cmd
 
 import (
 	"flag"
@@ -8,6 +8,9 @@ import (
 )
 
 var update = flag.Bool("update", false, "rewrite the testdata/*.golden files from the current output")
+
+// AssertGolden is assertGolden for the external tests in cmd_test.
+var AssertGolden = assertGolden
 
 // assertGolden compares got with testdata/<name>.golden. `task test:update`
 // rewrites the file instead; read the diff before committing it, because a
