@@ -20,5 +20,6 @@ You can change these profiles or add your own. A setting changed by hand is repo
 | [Configuration]({{< ref "configuration.md" >}})               | Every key, its values and default                                        |
 | [Changes made by hand]({{< ref "changes-made-by-hand.md" >}}) | The warnings, and how to re-apply or keep a change                       |
 | [Claude Code plugins]({{< ref "claude-code-plugins.md" >}})   | Which plugins a profile turns off, and switching back, also with chezmoi |
+| [Automatic switches]({{< ref "automatic-switches.md" >}})     | Away, power cuts, low battery and the lid                                |
 | [Running it at home]({{< ref "running-it-at-home.md" >}})     | A chezmoi setup, and what stays manual                                   |
 | [Commands]({{< ref "commands.md" >}})                         | Every command and flag                                                   |

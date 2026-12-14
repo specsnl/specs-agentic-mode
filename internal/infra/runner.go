@@ -3,6 +3,7 @@
 package infra
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"errors"
@@ -143,4 +144,31 @@ func runError(c Command, err error) error {
 	}
 
 	return fmt.Errorf("%s: %w", c.Name, err)
+}
+
+// Stream runs c and calls line with every line it prints, until it exits or
+// ctx is cancelled: for a program that reports events, like pmset -g pslog.
+func (r ExecRunner) Stream(ctx context.Context, c Command, line func(string)) error {
+	cmd := r.command(ctx, c)
+	cmd.Stderr = r.stderr(c)
+
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return runError(c, err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return runError(c, err)
+	}
+
+	scanner := bufio.NewScanner(out)
+	for scanner.Scan() {
+		line(scanner.Text())
+	}
+
+	if err := cmd.Wait(); err != nil {
+		return runError(c, err)
+	}
+
+	return nil
 }

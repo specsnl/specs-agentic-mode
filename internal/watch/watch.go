@@ -1,0 +1,343 @@
+// Package watch is the watcher's logic: what `sam watch` does on every power
+// event and every 30 seconds. It reaches the Mac only through Env, so the tests
+// drive it with fakes and a fake clock.
+package watch
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
+)
+
+// Interval is how often the watcher checks without a power event.
+const Interval = 30 * time.Second
+
+// AwayStreak is how many checks in a row must find the Mac on battery without
+// its adapter before away switches: one could catch the adapter mid-replug.
+const AwayStreak = 2
+
+// WakeLayout is the date pmset schedule wake takes: MM/dd/yy HH:mm:ss.
+const WakeLayout = "01/02/06 15:04:05"
+
+// Snapshot is what a check works from.
+type Snapshot struct {
+	Config config.Config
+
+	// Active is the active profile; nil before install.
+	Active *state.Active
+
+	Live  mac.State
+	Diffs []profile.Difference
+}
+
+// Env is everything the watcher does to the Mac.
+type Env interface {
+	// Load reads the config, the active profile, the live state and the
+	// differences.
+	Load(ctx context.Context) (Snapshot, error)
+
+	// Adapters returns the MAC addresses of the network interfaces there are.
+	Adapters(ctx context.Context) ([]string, error)
+
+	// Switch applies a profile, as `sam use --force` does, and returns the
+	// settings the Mac now has.
+	Switch(ctx context.Context, name string) (mac.Settings, error)
+
+	// Helper runs the root helper.
+	Helper(ctx context.Context, args ...string) error
+
+	// Notify shows a macOS notification.
+	Notify(ctx context.Context, message string) error
+}
+
+// Watcher keeps what a check needs to remember between checks.
+type Watcher struct {
+	Env Env
+	Now func() time.Time
+
+	// Log takes a line per thing the watcher does.
+	Log io.Writer
+
+	lastSource mac.Source
+	awayStreak int
+
+	// cutSince is when the power cut began; zero without one.
+	cutSince time.Time
+
+	// sleeping is set once a power cut has sent the Mac to sleep.
+	sleeping bool
+
+	lastDiffs string
+}
+
+// Check looks at the Mac once and does what the active profile asks.
+func (w *Watcher) Check(ctx context.Context) error {
+	snap, err := w.Env.Load(ctx)
+	if err != nil {
+		return err
+	}
+
+	if snap.Active == nil {
+		w.reset()
+
+		return nil
+	}
+
+	p, ok := snap.Config.Profiles[snap.Active.Profile]
+	if !ok {
+		return nil
+	}
+
+	live := snap.Live
+	onBattery := live.Supply.OnBattery()
+
+	changed := w.lastSource != live.Supply.Source
+	w.lastSource = live.Supply.Source
+
+	// Power came back during a power cut that already put the Mac to sleep.
+	if !onBattery && !w.cutSince.IsZero() {
+		return w.powerBack(ctx, snap.Active.Profile)
+	}
+
+	if w.sleeping {
+		return w.sleepAgain(ctx, p.PowerCut)
+	}
+
+	// What this check changes itself isn't a difference to report.
+	var acted bool
+
+	if changed && p.LidClosed == config.LidClosedAwakeOnPower {
+		var slept bool
+		if acted, slept, err = w.followPower(ctx, live); slept || err != nil {
+			return err
+		}
+	}
+
+	adapters, err := w.Env.Adapters(ctx)
+	if err != nil {
+		return err
+	}
+
+	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
+		w.awayStreak++
+		if w.awayStreak >= AwayStreak {
+			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live)
+		}
+	} else {
+		w.awayStreak = 0
+	}
+
+	if lb := p.LowBattery; lb != nil && onBattery && below(live.Supply, lb.MinBatteryPercent) {
+		return w.switchTo(ctx, lb.SwitchTo, fmt.Sprintf("the battery is below %d%%", lb.MinBatteryPercent), live)
+	}
+
+	if pc := p.PowerCut; pc != nil && onBattery && adapterThere(p.Away, adapters) {
+		return w.powerCut(ctx, pc, live)
+	}
+
+	w.cutSince = time.Time{}
+
+	if !acted {
+		w.reportDiffs(ctx, snap)
+	}
+
+	return nil
+}
+
+func (w *Watcher) reset() {
+	w.awayStreak = 0
+	w.cutSince = time.Time{}
+	w.sleeping = false
+}
+
+// followPower makes lid_closed: awake_on_power follow the power source, and
+// sleeps a Mac that went to battery with the lid closed. It reports whether it
+// changed disablesleep, and whether it put the Mac to sleep.
+func (w *Watcher) followPower(ctx context.Context, live mac.State) (bool, bool, error) {
+	want := !live.Supply.OnBattery()
+	acted := live.Settings.DisableSleep != want
+
+	if acted {
+		w.logf("on %s: disablesleep %s", live.Supply.Source, profile.OnOff(want))
+
+		if err := w.Env.Helper(ctx, "pmset", "-a", profile.DisableSleep, b2i(want)); err != nil {
+			return false, false, err
+		}
+	}
+
+	if live.Supply.OnBattery() && live.Lid.Closed {
+		w.logf("on battery with the lid closed: sleeping")
+
+		return acted, true, w.Env.Helper(ctx, "sleepnow")
+	}
+
+	return acted, false, nil
+}
+
+// switchTo switches profiles, tells the user, and sleeps the Mac when its lid
+// is closed and the new profile lets it sleep that way.
+func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State) error {
+	w.reset()
+	w.logf("switching to %s: %s", name, why)
+
+	settings, err := w.Env.Switch(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	w.notify(ctx, fmt.Sprintf("Switched to %s: %s.", name, why))
+
+	if live.Lid.Closed && !settings.DisableSleep {
+		w.logf("the lid is closed and %s sleeps with it closed: sleeping", name)
+
+		return w.Env.Helper(ctx, "sleepnow")
+	}
+
+	return nil
+}
+
+// powerCut keeps the Mac running on battery until max_minutes have passed or
+// the battery runs below min_battery_percent, then sleeps it with a wake-up.
+func (w *Watcher) powerCut(ctx context.Context, pc *config.PowerCut, live mac.State) error {
+	now := w.Now()
+
+	if w.cutSince.IsZero() {
+		w.cutSince = now
+		w.logf("power cut: running on battery for up to %d minutes", pc.MaxMinutes)
+		w.notify(ctx, fmt.Sprintf("Power cut: running on battery for up to %d minutes.", pc.MaxMinutes))
+	}
+
+	if now.Sub(w.cutSince) < time.Duration(pc.MaxMinutes)*time.Minute && !below(live.Supply, pc.MinBatteryPercent) {
+		return nil
+	}
+
+	w.logf("power cut: sleeping, waking every %d minutes to check for power", pc.WakeEveryMinutes)
+
+	if live.Settings.DisableSleep {
+		if err := w.Env.Helper(ctx, "pmset", "-a", profile.DisableSleep, "0"); err != nil {
+			return err
+		}
+	}
+
+	w.sleeping = true
+
+	return w.sleepUntil(ctx, now.Add(time.Duration(pc.WakeEveryMinutes)*time.Minute))
+}
+
+// sleepAgain is the check after a scheduled wake-up with the power still off.
+func (w *Watcher) sleepAgain(ctx context.Context, pc *config.PowerCut) error {
+	every := 30
+	if pc != nil {
+		every = pc.WakeEveryMinutes
+	}
+
+	w.logf("still on battery: sleeping again")
+
+	if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
+		return err
+	}
+
+	return w.sleepUntil(ctx, w.Now().Add(time.Duration(every)*time.Minute))
+}
+
+func (w *Watcher) sleepUntil(ctx context.Context, at time.Time) error {
+	if err := w.Env.Helper(ctx, "wake-at", at.Format(WakeLayout)); err != nil {
+		return err
+	}
+
+	return w.Env.Helper(ctx, "sleepnow")
+}
+
+// powerBack ends a power cut: the pending wake-ups go, and the profile is
+// applied again, disablesleep included.
+func (w *Watcher) powerBack(ctx context.Context, name string) error {
+	slept := w.sleeping
+	w.reset()
+
+	if !slept {
+		w.logf("the power is back")
+
+		return nil
+	}
+
+	w.logf("the power is back: applying %s again", name)
+
+	if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
+		return err
+	}
+
+	if _, err := w.Env.Switch(ctx, name); err != nil {
+		return err
+	}
+
+	w.notify(ctx, fmt.Sprintf("The power is back: %s again.", name))
+
+	return nil
+}
+
+// reportDiffs notifies once when the live settings start to differ, or differ
+// in another way.
+func (w *Watcher) reportDiffs(ctx context.Context, snap Snapshot) {
+	lines := make([]string, len(snap.Diffs))
+	for i, d := range snap.Diffs {
+		lines[i] = d.String()
+	}
+
+	key := strings.Join(lines, "\n")
+	if key == w.lastDiffs {
+		return
+	}
+
+	w.lastDiffs = key
+
+	if key == "" {
+		return
+	}
+
+	w.logf("the live settings differ:\n  %s", strings.Join(lines, "\n  "))
+	w.notify(ctx, fmt.Sprintf("The live settings differ from %s: see sam status.", snap.Active.Profile))
+}
+
+func (w *Watcher) notify(ctx context.Context, message string) {
+	if err := w.Env.Notify(ctx, message); err != nil {
+		w.logf("notify: %v", err)
+	}
+}
+
+func (w *Watcher) logf(format string, args ...any) {
+	if w.Log == nil {
+		return
+	}
+
+	fmt.Fprintf(w.Log, "%s %s\n", w.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
+}
+
+// adapterThere reports whether the cabled adapter is still there; without an
+// adapter_mac nobody can tell, and an unplugged Mac counts as a power cut.
+func adapterThere(a *config.Away, adapters []string) bool {
+	if a == nil || a.AdapterMAC == "" {
+		return true
+	}
+
+	return slices.Contains(adapters, a.AdapterMAC)
+}
+
+func below(s mac.Supply, percent int) bool {
+	return s.BatteryPercent != nil && *s.BatteryPercent < percent
+}
+
+func b2i(b bool) string {
+	if b {
+		return "1"
+	}
+
+	return "0"
+}

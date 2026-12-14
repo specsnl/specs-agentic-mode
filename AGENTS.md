@@ -140,6 +140,8 @@ specs-agentic-mode/
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
     ├── state/       # the state directory: the base and the active profile
+    ├── claude/      # the Claude Code plugins per profile, in Claude Code's settings
+    ├── watch/       # the watcher's logic, behind an Env the tests fake
     ├── infra/       # the Runner every program runs through
     │   └── infratest/   # the fake Runner for the tests
     ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults

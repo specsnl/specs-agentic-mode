@@ -1,0 +1,60 @@
+---
+title: Automatic switches
+weight: 6
+---
+
+`sam install` starts a launchd agent, `nl.specs.agentic-mode.watch`, that runs `sam watch` for as long as you're
+logged in. It checks the Mac on every power source change and every 30 seconds, and acts on the active profile:
+
+| Setting                      | When                                                           | Does                                                                                                |
+|------------------------------|----------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `away`                       | on battery, and no interface has `adapter_mac`, twice in a row | switches to `switch_to`                                                                             |
+| `power_cut`                  | on battery, and the adapter is still there                     | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps and wakes up now and then |
+| `low_battery`                | on battery, below `min_battery_percent`                        | switches to `switch_to`                                                                             |
+| `lid_closed: awake_on_power` | the power source changes                                       | `disablesleep` on with power, off on battery                                                        |
+
+What it does goes to `~/Library/Logs/specs-agentic-mode/watch.log`.
+
+## `server` away from home
+
+`away` and `power_cut` tell a Mac taken along from a power cut by the cabled network adapter: it stays plugged in at
+home, router off or not, and goes when the Mac goes.
+
+| Situation                                  | On battery | Adapter there | `server` does                   |
+|--------------------------------------------|------------|---------------|---------------------------------|
+| Power cut (the router is off too)          | yes        | yes (no link) | keeps running, then `power_cut` |
+| Adapter unplugged at the desk, still on AC | no         | no            | nothing                         |
+| Unplugged and taken along                  | yes        | no            | switches to `laptop`            |
+
+Set `away.adapter_mac` to the adapter's address; see [Running it at home]({{< ref "running-it-at-home.md" >}}).
+Without it, `away` does nothing, `sam status` warns, and any time on battery counts as a power cut.
+
+## After a switch
+
+The watcher shows a notification. When the lid is closed and the new profile lets the Mac sleep with the lid
+closed, it sleeps the Mac at once: a Mac switched to `laptop` in a bag doesn't stay awake and heat up. The same goes
+for `hybrid` going to battery with the lid closed.
+
+An automatic switch doesn't wait for you to keep a change made by hand, the way `sam use` does: it switches like
+`sam use --force`.
+
+## Power cuts
+
+A server should keep running through a short power cut, then save its battery, and be reachable again when the
+power returns. If the battery runs flat, the Mac starts up again on power and stops at the FileVault password, where
+nobody can reach it. So with `power_cut`:
+
+1. The Mac keeps running on battery for `max_minutes`, or until the battery drops below `min_battery_percent`.
+2. Then the watcher schedules a wake-up `wake_every_minutes` from now (`pmset schedule wake`, owned by
+   `specs-agentic-mode`), turns lid-closed sleep back on, and sleeps the Mac. macOS has no "wake every N minutes",
+   so the watcher chains single wake-ups.
+3. On waking, with the power back: it cancels the pending wake-ups and applies the profile again, so the Mac stays
+   awake. The network and the VPN reconnect by themselves.
+4. Still on battery: the next wake-up, and back to sleep.
+
+A scheduled wake-up with the lid closed can be a short background wake in which the watcher doesn't get to run. If
+your Mac doesn't come back from a power cut that way, use Wake for network access as well: `womp`, on by default on
+power, lets another device at home wake the Mac once the router is back, for instance with a Wake-on-LAN packet
+from the router or a computer that's always on.
+
+`sam uninstall` cancels the wake-ups the watcher scheduled.

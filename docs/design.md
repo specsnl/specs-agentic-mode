@@ -142,6 +142,9 @@ differences every 30 seconds. It acts on the active profile's `away`, `power_cut
 | Unplugged and taken along                  | yes        | no              | switches to `laptop`            |
 
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
+Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
+like `sam use --force`: nobody is there to keep a change made by hand. The logic is in `internal/watch` behind an
+`Env`, so the tests drive it with a fake Mac and a fake clock.
 
 ## The alias
 

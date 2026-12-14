@@ -3,12 +3,14 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
+	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
@@ -32,7 +34,7 @@ func newInstallCmd(d deps) *cobra.Command {
 - Installs the root helper in ` + helper.Path + ` and the sudoers
   rule ` + helper.SudoersPath + `, which lets you run the
   helper, and nothing else, without a password.
-- Writes the watcher's launchd agent.
+- Writes and starts the watcher's launchd agent, which runs ` + "`sam watch`" + `.
 
 Run it again to update the helper after an upgrade.`,
 		Args: cobra.NoArgs,
@@ -69,7 +71,11 @@ Run it again to update the helper after an upgrade.`,
 				return err
 			}
 
-			fmt.Fprintf(out, "Wrote the watcher's launchd agent %s.\n", plist)
+			if err := d.loadAgent(cmd, plist); err != nil {
+				return err
+			}
+
+			fmt.Fprintf(out, "Started the watcher's launchd agent %s.\n", plist)
 
 			if w.active == nil {
 				if err := d.useFallback(cmd, w); err != nil {
@@ -181,6 +187,29 @@ func (d deps) installHelper(cmd *cobra.Command, user string) error {
 	fmt.Fprintln(cmd.OutOrStdout(), "Installing the root helper and its sudoers rule; sudo may ask for your password.")
 
 	return d.runAsRoot(cmd.Context(), cmd, helper.InstallScript, script, sudoers)
+}
+
+// loadAgent (re)starts the watcher: out with the old one, in with the new one.
+func (d deps) loadAgent(cmd *cobra.Command, plist string) error {
+	_, uid, err := d.currentUser()
+	if err != nil {
+		return err
+	}
+
+	runner := d.runnerFor(cmd)
+
+	// Not loaded on a first install; that's no error.
+	_, _ = runner.Output(cmd.Context(), infra.Command{
+		Name: mac.Launchctl, Args: []string{"bootout", launchd.Target(uid)}, Stderr: io.Discard,
+	})
+
+	if _, err := runner.Output(cmd.Context(), infra.Command{
+		Name: mac.Launchctl, Args: []string{"bootstrap", launchd.Domain(uid), plist},
+	}); err != nil {
+		return fmt.Errorf("start the watcher: %w", err)
+	}
+
+	return nil
 }
 
 // writeAgent writes the watcher's launchd agent, and returns its path.

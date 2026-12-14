@@ -178,3 +178,13 @@ func TestCommandStderr(t *testing.T) {
 		t.Errorf("stderr went to the runner (%q) instead of the command (%q): %v", runner.String(), own.String(), err)
 	}
 }
+
+func TestExecRunner_Stream(t *testing.T) {
+	var lines []string
+
+	err := infra.ExecRunner{}.Stream(t.Context(), infra.Command{Name: "sh", Args: []string{"-c", "echo one; echo two"}},
+		func(line string) { lines = append(lines, line) })
+	if err != nil || strings.Join(lines, ",") != "one,two" {
+		t.Errorf("Stream = %q, %v", lines, err)
+	}
+}

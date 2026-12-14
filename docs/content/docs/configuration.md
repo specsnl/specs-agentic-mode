@@ -79,7 +79,7 @@ power only.
 | Value                         | Does                                                                                                      |
 |-------------------------------|-----------------------------------------------------------------------------------------------------------|
 | `awake`                       | `pmset disablesleep 1`: awake with the lid closed, on power and on battery                                |
-| `awake_on_power`              | `disablesleep 1` on power, `0` on battery; the watcher follows the power source (v0.2.0)                  |
+| `awake_on_power`              | `disablesleep 1` on power, `0` on battery; the watcher follows the power source                           |
 | `awake_on_power_with_display` | `disablesleep 0`: macOS's own clamshell mode, awake with the lid closed on power with an external display |
 
 ### Plugin ids
@@ -89,7 +89,8 @@ installed from. See [Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
 
 ### The automatic switches
 
-`away`, `power_cut` and `low_battery` are read by the watcher, which acts on them from v0.2.0; missing is off, and
+`away`, `power_cut` and `low_battery` are read by the watcher; see
+[Automatic switches]({{< ref "automatic-switches.md" >}}). Missing is off, and
 `null` turns off a default one. A `switch_to` must name another profile.
 
 ## Validation
