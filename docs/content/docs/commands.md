@@ -1,6 +1,6 @@
 ---
 title: Commands
-weight: 8
+weight: 9
 ---
 
 `specs-agentic-mode` and `sam` are the same binary. Every command except `version`, `completion` and `help` first

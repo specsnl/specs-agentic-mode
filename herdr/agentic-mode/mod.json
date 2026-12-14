@@ -1,0 +1,10 @@
+{
+  "place": "bottom",
+  "size": 26,
+  "title": "Agentic mode",
+  "palette": [
+    { "title": "Profile: hybrid", "command": "agentic-mode.use-hybrid", "words": "sam agentic mode switch" },
+    { "title": "Profile: laptop", "command": "agentic-mode.use-laptop", "words": "sam agentic mode switch" },
+    { "title": "Profile: server", "command": "agentic-mode.use-server", "words": "sam agentic mode switch" }
+  ]
+}

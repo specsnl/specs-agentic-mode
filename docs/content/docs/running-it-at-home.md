@@ -1,6 +1,6 @@
 ---
 title: Running it at home
-weight: 7
+weight: 8
 ---
 
 A Mac that serves as an always-on machine at home, and goes along as a laptop, needs a few things sam can't do for
