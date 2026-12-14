@@ -3,10 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -23,7 +25,8 @@ func newUseCmd(d deps) *cobra.Command {
 		Use:   "use <profile>",
 		Short: "Switch to a profile",
 		Long: `Switch to a profile: apply the base plus the profile's power settings and SSH
-through the root helper, and write the Claude Code settings file.
+through the root helper, and set the profile's Claude Code plugins in
+~/.claude/settings.json.
 
 It refuses, unless --force:
 
@@ -86,6 +89,10 @@ a change made by hand.`,
 
 			writeSteps(out, steps)
 
+			if slices.ContainsFunc(steps, func(step []string) bool { return step[0] == "claude" }) {
+				fmt.Fprintln(out, "Running Claude Code sessions keep their plugins until /reload-plugins or a restart.")
+			}
+
 			return nil
 		},
 	}
@@ -103,6 +110,9 @@ func refuseOverDifferences(w *world, target string) error {
 
 	for _, diff := range w.diffs {
 		switch {
+		// A plugin changed by hand is never lost: a profile that sets it saves
+		// it to put back, and one that doesn't keeps it.
+		case diff.Setting == profile.Claude:
 		case diff.Kind == profile.KindBase,
 			diff.Kind == profile.KindProfile && diff.Profile != target:
 			blocking = append(blocking, diff)
@@ -166,6 +176,15 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 	steps, err := d.apply(cmd.Context(), cmd, w.live.Settings, exp.Settings)
 	if err != nil {
 		return nil, err
+	}
+
+	// The Mac is switched by now, so a settings file sam can't edit is a
+	// warning: the difference check keeps reporting it.
+	changes, err := claude.Switch(w.claudeSettings, w.store, w.claudeWant(p.Claude))
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the Claude Code plugins are unchanged: %v\n", err)
+	} else if len(changes) > 0 {
+		steps = append(steps, []string{"claude", "plugins:", changes.String()})
 	}
 
 	again := w.active != nil && w.active.Profile == name

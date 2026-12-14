@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
@@ -26,8 +27,9 @@ func newUninstallCmd(d deps) *cobra.Command {
 		Short: "Restore the base and remove everything install added",
 		Long: `Restore the base, the Mac's own settings, through the helper, cancel the
 wake-ups sam scheduled, and remove the helper, the sudoers rule, the watcher's
-launchd agent and the state, the Claude Code settings file included. sudo may
-ask for your password.
+launchd agent and the state. The Claude Code plugins a profile turned off or on
+go back to what they were, unless you changed them since. sudo may ask for your
+password.
 
 Restoring uses the base, never pmset restoredefaults, which would set the
 factory settings. Over SSH it refuses when the base has SSH off, unless --force.`,
@@ -43,6 +45,12 @@ factory settings. Over SSH it refuses when the base has SSH off, unless --force.
 
 			installed, err := helper.InstalledVersion(d.helper())
 			if err != nil {
+				return err
+			}
+
+			// First, so a settings file it can't edit stops it before anything
+			// else changed, and the values to put back aren't lost.
+			if err := restorePlugins(out, w); err != nil {
 				return err
 			}
 
@@ -95,6 +103,24 @@ factory settings. Over SSH it refuses when the base has SSH off, unless --force.
 	cmd.Flags().Bool(flagForce, false, "Restore the base over SSH even when it turns SSH off")
 
 	return cmd
+}
+
+// restorePlugins puts back the Claude Code plugin entries sam set.
+func restorePlugins(out io.Writer, w *world) error {
+	if len(w.claudeRec.Applied) == 0 {
+		return nil
+	}
+
+	changes, err := claude.Switch(w.claudeSettings, w.store, nil)
+	if err != nil {
+		return fmt.Errorf("put back the Claude Code plugins: %w", err)
+	}
+
+	if len(changes) > 0 {
+		fmt.Fprintln(out, "Put back the Claude Code plugins:", changes)
+	}
+
+	return nil
 }
 
 func writeRestored(out io.Writer, steps [][]string) {

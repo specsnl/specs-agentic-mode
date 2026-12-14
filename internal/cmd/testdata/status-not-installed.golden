@@ -1,8 +1,9 @@
-Profile:       none: not installed, run `sam install`
-Power source:  power, battery 80%
-Lid:           open
-SSH:           off
-Helper:        not installed
+Profile:         none: not installed, run `sam install`
+Power source:    power, battery 80%
+Lid:             open
+SSH:             off
+Claude plugins:  your own settings
+Helper:          not installed
 
 Setting       power  battery
 sleep         1      1

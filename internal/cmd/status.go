@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -91,6 +92,10 @@ type status struct {
 	Lid      mac.Lid      `json:"lid"`
 	Settings mac.Settings `json:"settings"`
 
+	// ClaudePlugins is the Claude Code plugins the active profile turned off
+	// or on; null when it leaves them all to the user's own settings.
+	ClaudePlugins claude.Plugins `json:"claude_plugins"`
+
 	// Base is the Mac's own settings; nil before install.
 	Base *mac.Settings `json:"base"`
 
@@ -116,6 +121,14 @@ func (d deps) status(w *world) (status, error) {
 
 	if st.Differences == nil {
 		st.Differences = []profile.Difference{}
+	}
+
+	if len(w.claudeRec.Applied) > 0 {
+		st.ClaudePlugins = w.claudeRec.Applied
+	}
+
+	if w.claudeErr != nil {
+		st.Warnings = append(st.Warnings, w.claudeErr.Error())
 	}
 
 	version, err := helper.InstalledVersion(d.helper())
@@ -181,6 +194,7 @@ func writeStatus(out io.Writer, st status) {
 	fmt.Fprintf(tw, "Power source:\t%s\n", supply(st.Supply))
 	fmt.Fprintf(tw, "Lid:\t%s\n", lid(st.Lid))
 	fmt.Fprintf(tw, "SSH:\t%s\n", profile.OnOff(st.Settings.SSH))
+	fmt.Fprintf(tw, "Claude plugins:\t%s\n", claudeLine(st.ClaudePlugins))
 	fmt.Fprintf(tw, "Helper:\t%s\n", helperLine(st.Helper))
 	tw.Flush() //nolint:errcheck,gosec // as fmt.Fprint
 
@@ -273,6 +287,14 @@ func lid(l mac.Lid) string {
 	default:
 		return "open"
 	}
+}
+
+func claudeLine(p claude.Plugins) string {
+	if p == nil {
+		return "your own settings"
+	}
+
+	return p.String()
 }
 
 func helperLine(h statusHelper) string {

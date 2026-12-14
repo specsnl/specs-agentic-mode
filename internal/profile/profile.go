@@ -17,6 +17,9 @@ import (
 const (
 	DisableSleep = "disablesleep"
 	SSH          = "ssh"
+
+	// Claude is the Claude Code plugins a profile turns off or on.
+	Claude = "claude-plugins"
 )
 
 // idleKeys are the pmset keys that idle_sleep: never sets to 0.

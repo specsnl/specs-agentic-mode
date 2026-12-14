@@ -75,7 +75,7 @@ Reading the state needs no root:
 ## Switching
 
 `sam use <profile>` applies the base plus the profile: it writes the `pmset` values that differ from the expected
-state through the helper, turns SSH on or off, and writes the Claude Code settings file. It refuses without `--force`:
+state through the helper, turns SSH on or off, and sets the Claude Code plugins. It refuses without `--force`:
 
 - when the live settings differ from the base, or from the active profile while switching to another one, so a change
   made by hand is never lost unseen. `sam use` with the active profile re-applies it, which is the fix for a setting
@@ -104,19 +104,29 @@ SSH is `systemsetup -setremotelogin on|off` in the helper. When that needs Full 
 `/System/Library/LaunchDaemons/ssh.plist`.
 
 `sam uninstall` restores the base through the helper, cancels pending wake-ups, and removes the helper, the rule, the
-launchd agent, the Claude Code settings file and the state. Restoring uses the base, never `pmset restoredefaults`
+launchd agent and the state, and puts back the Claude Code plugins. Restoring uses the base, never `pmset restoredefaults`
 (factory settings) or a copied `com.apple.PowerManagement.*.plist` (macOS also keeps the settings in memory).
 
-## The Claude Code settings file
+## The Claude Code plugins
 
-Claude Code's `--settings` is the "flag" settings source, above user settings, and `enabledPlugins` merges per
-plugin id, so `{"enabledPlugins": {"crit@<marketplace>": false}}` disables that plugin, hooks included, for the
-session. `skillOverrides` doesn't cover plugin skills, and no environment variable disables a plugin.
+`sam use` sets the profile's `claude` plugins in Claude Code's own user settings, `settings.json` in
+`$CLAUDE_CONFIG_DIR` (`~/.claude` by default): one `enabledPlugins` entry per plugin, `false` for off. Every way of
+starting Claude Code reads that file (the terminal, the desktop app, the IDE extensions, agents other tools start),
+and it alone disables a plugin with its hooks: `skillOverrides` doesn't cover plugin skills, and no environment
+variable disables a plugin. Running sessions pick the change up on `/reload-plugins` or a restart.
 
-`sam use` writes `$XDG_STATE_HOME/specs-agentic-mode/claude-settings.json` from the profile's `claude` plugins, or
-deletes it when the profile has none. A `claude` shell function passes `--settings` when the file exists.
-`~/.claude/settings.json` is never touched. The file is part of the difference check: missing, extra or different
-counts as a difference from the profile.
+sam edits the file in place: only the entries a profile sets change, and the rest of the file, its order,
+indentation and mode, stays as it is; a symlink is followed, so a dotfiles link stays a link. A file that isn't valid
+JSON is never written; the switch still happens, with a warning.
+
+`$XDG_STATE_HOME/specs-agentic-mode/claude-plugins.json` records the entries sam set and each one's value from
+before (`true`, `false`, or no entry, which is off). A profile that leaves a plugin alone puts that value back, and
+so does `sam uninstall`. An entry changed by hand while a profile is active is a difference from the profile, and the
+user's choice: a profile that leaves the plugin alone keeps it, and one that sets it saves it to put back later. So
+the entries never block a switch.
+
+A dotfiles tool that writes `settings.json` would undo a switch. With chezmoi, the file becomes a template that
+reads `claude-plugins.json`, so the source keeps the user's own values and `chezmoi apply` gives what sam set.
 
 ## The watcher
 
@@ -140,20 +150,20 @@ names in the bash, zsh and fish scripts.
 
 ## Decisions
 
-| Decision                                                      | Why                                                                                    |
-|---------------------------------------------------------------|----------------------------------------------------------------------------------------|
-| Profiles in a config, not fixed modes                         | What a Mac should do differs per person, per Mac and per place                         |
-| A profile builds on the base                                  | `laptop: {}` restores the Mac exactly, and a profile only says what it changes         |
-| The base is saved once and changed only by `base save`        | The Mac's own settings can't be lost by a second `install` or a switch                 |
-| Read `pmset -g custom`, not `pmset -g`                        | `pmset -g` shows only the active power source and mixes in notes                       |
-| A root helper with fixed arguments behind a sudoers rule      | Switching can't ask for a password; the rule grants only what the helper accepts       |
-| The helper in `/usr/local/libexec`, not the Homebrew binary   | The user can replace the Homebrew binary; a root-owned path they can't                 |
-| Write only the `pmset` values that differ                     | Fewer writes, and a re-applied profile touches nothing that's already right            |
-| Refuse to switch over a difference unless `--force`           | A change made by hand is never lost unseen                                             |
-| Refuse to cut off the SSH session that runs `use`             | A switch over the VPN must not lock the user out                                       |
-| `--settings` for Claude Code, never `~/.claude/settings.json` | The user's own settings stay theirs; the flag source disables a plugin with its hooks  |
-| A bare plugin name matches every marketplace                  | The defaults can name crit without naming a marketplace                                |
-| A launchd agent, not a daemon                                 | It runs as the user, reads the user's config, and reaches root only through the helper |
+| Decision                                                    | Why                                                                                    |
+|-------------------------------------------------------------|----------------------------------------------------------------------------------------|
+| Profiles in a config, not fixed modes                       | What a Mac should do differs per person, per Mac and per place                         |
+| A profile builds on the base                                | `laptop: {}` restores the Mac exactly, and a profile only says what it changes         |
+| The base is saved once and changed only by `base save`      | The Mac's own settings can't be lost by a second `install` or a switch                 |
+| Read `pmset -g custom`, not `pmset -g`                      | `pmset -g` shows only the active power source and mixes in notes                       |
+| A root helper with fixed arguments behind a sudoers rule    | Switching can't ask for a password; the rule grants only what the helper accepts       |
+| The helper in `/usr/local/libexec`, not the Homebrew binary | The user can replace the Homebrew binary; a root-owned path they can't                 |
+| Write only the `pmset` values that differ                   | Fewer writes, and a re-applied profile touches nothing that's already right            |
+| Refuse to switch over a difference unless `--force`         | A change made by hand is never lost unseen                                             |
+| Refuse to cut off the SSH session that runs `use`           | A switch over the VPN must not lock the user out                                       |
+| Plugins in `~/.claude/settings.json`, not `--settings`      | Every way of starting Claude Code reads it, without a wrapper or a flag                |
+| A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                |
+| A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper |
 
 ## CLI
 
@@ -184,7 +194,7 @@ specs-agentic-mode/
     ├── state/       # the state directory: the base, the active profile
     ├── helper/      # the embedded root helper and the sudoers rule
     ├── launchd/     # the watcher's launchd agent
-    ├── claude/      # the Claude Code settings file
+    ├── claude/      # the Claude Code plugins in Claude Code's settings
     ├── watch/       # the watcher
     ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults
     ├── infra/       # the Runner every program runs through

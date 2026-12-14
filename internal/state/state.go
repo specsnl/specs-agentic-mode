@@ -1,5 +1,5 @@
 // Package state is sam's state directory, $XDG_STATE_HOME/specs-agentic-mode:
-// the base, the active profile, and the Claude Code settings file.
+// the base, the active profile, and the Claude Code plugins sam set.
 package state
 
 import (
@@ -18,9 +18,12 @@ import (
 
 // The files in the state directory.
 const (
-	BaseFile           = "base.json"
-	ActiveFile         = "active.json"
-	ClaudeSettingsFile = "claude-settings.json"
+	BaseFile   = "base.json"
+	ActiveFile = "active.json"
+
+	// ClaudeFile is the Claude Code plugin entries sam set, and their values
+	// from before.
+	ClaudeFile = "claude-plugins.json"
 )
 
 // ErrNotInstalled is a state directory without a base: `sam install` hasn't run.
@@ -134,7 +137,10 @@ func (s Store) write(name string, v any) error {
 
 // WriteFile writes data to path through a temporary file in the same
 // directory, creating the directory when it's missing.
-func WriteFile(path string, data []byte) error {
+func WriteFile(path string, data []byte) error { return WriteFileMode(path, data, 0o600) }
+
+// WriteFileMode is WriteFile for a file with mode perm.
+func WriteFileMode(path string, data []byte, perm fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
@@ -145,6 +151,12 @@ func WriteFile(path string, data []byte) error {
 	}
 
 	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after the rename
+
+	if err := tmp.Chmod(perm); err != nil {
+		tmp.Close() //nolint:errcheck,gosec // the chmod error is the one to report
+
+		return fmt.Errorf("write %s: %w", path, err)
+	}
 
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close() //nolint:errcheck,gosec // the write error is the one to report

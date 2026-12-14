@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
@@ -36,6 +40,17 @@ type world struct {
 
 	live  mac.State
 	diffs []profile.Difference
+
+	// plugins are the Claude Code plugins installed, claudeSettings is
+	// Claude Code's settings file and claudeLive its plugin entries, and
+	// claudeRec the entries sam set.
+	plugins        []string
+	claudeSettings string
+	claudeLive     claude.Plugins
+	claudeRec      claude.Record
+
+	// claudeErr is a settings file sam can't read: reported, and left alone.
+	claudeErr error
 }
 
 // installed reports whether install has saved the base.
@@ -76,11 +91,88 @@ func (d deps) load(ctx context.Context, cmd *cobra.Command) (*world, error) {
 		return nil, err
 	}
 
+	if err := d.loadClaude(w); err != nil {
+		return nil, err
+	}
+
 	if w.base != nil {
 		w.diffs = profile.Compare(w.live, w.base.Settings, w.active, w.current)
+		w.diffs = withClaude(w.diffs, w.claudeDifference())
 	}
 
 	return w, nil
+}
+
+func (d deps) loadClaude(w *world) error {
+	dir, err := claude.Dir(d.env)
+	if err != nil {
+		return err
+	}
+
+	w.claudeSettings = claude.SettingsPath(dir)
+
+	if w.plugins, err = claude.Installed(dir); err != nil {
+		return err
+	}
+
+	if w.claudeRec, err = claude.LoadRecord(w.store); err != nil {
+		return err
+	}
+
+	w.claudeLive, w.claudeErr = claude.ReadSettings(w.claudeSettings)
+
+	return nil
+}
+
+// claudeWant is the plugin entries the profile's plugins ask for.
+func (w *world) claudeWant(c config.Claude) claude.Plugins { return claude.Resolve(c, w.plugins) }
+
+// claudeDifference is the plugin entries that differ from what the active
+// profile set: changed by hand, or removed. It only looks at the plugins the
+// profile sets, so it never differs from the base.
+func (w *world) claudeDifference() *profile.Difference {
+	if w.active == nil || w.claudeErr != nil {
+		return nil
+	}
+
+	want := w.claudeWant(w.active.Applied.Claude)
+
+	var live, expected []string
+
+	for _, id := range slices.Sorted(maps.Keys(want)) {
+		if v, ok := w.claudeLive[id]; ok && v == want[id] {
+			continue
+		}
+
+		live = append(live, id+" "+claude.Entry(w.claudeLive, id))
+		expected = append(expected, id+" "+claude.Entry(want, id))
+	}
+
+	if len(live) == 0 {
+		return nil
+	}
+
+	return &profile.Difference{
+		Kind: profile.KindProfile, Setting: profile.Claude, Profile: w.active.Profile,
+		Live: strings.Join(live, ", "), Expected: strings.Join(expected, ", "),
+	}
+}
+
+// withClaude puts the plugins' difference after the settings', before
+// a changed or removed profile.
+func withClaude(diffs []profile.Difference, diff *profile.Difference) []profile.Difference {
+	if diff == nil {
+		return diffs
+	}
+
+	i := slices.IndexFunc(diffs, func(d profile.Difference) bool {
+		return d.Kind == profile.KindChanged || d.Kind == profile.KindRemoved
+	})
+	if i < 0 {
+		i = len(diffs)
+	}
+
+	return slices.Insert(diffs, i, *diff)
 }
 
 // checks reports whether cmd runs the difference check first. The root itself
@@ -116,6 +208,10 @@ func (d deps) warnDifferences(cmd *cobra.Command) {
 	}
 
 	printDifferences(cmd, w.diffs)
+
+	if w.claudeErr != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w.claudeErr)
+	}
 }
 
 func printDifferences(cmd *cobra.Command, diffs []profile.Difference) {
