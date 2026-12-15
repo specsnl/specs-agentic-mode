@@ -44,6 +44,13 @@ profiles:
     display_sleep_minutes: { battery: 2 }
 ```
 
+## Claude Code plugins
+
+A profile can turn Claude Code plugins off or on, such as crit, which waits for a review in the browser that nobody
+at a server answers. `sam use` sets them in `~/.claude/settings.json`, changing only those plugins' entries, and puts
+the old values back when you switch to a profile that leaves them alone. Running sessions pick the change up on
+`/reload-plugins` or a restart.
+
 ## Development
 
 Every command runs through [Task](https://taskfile.dev) and Docker; see [AGENTS.md](AGENTS.md).

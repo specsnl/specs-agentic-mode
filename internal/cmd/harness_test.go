@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,30 @@ func (h *harness) sudoCalls() []infratest.Call {
 // store is the test's state directory.
 func (h *harness) store() state.Store {
 	return state.Store{Dir: filepath.Join(h.home, ".local", "state", config.AppName)}
+}
+
+// installPlugins writes Claude Code's list of installed plugins.
+func (h *harness) installPlugins(ids ...string) {
+	h.t.Helper()
+
+	dir := filepath.Join(h.home, ".claude", "plugins")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+
+	plugins := map[string][]struct{}{}
+	for _, id := range ids {
+		plugins[id] = []struct{}{{}}
+	}
+
+	data, err := json.Marshal(map[string]any{"version": 2, "plugins": plugins})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "installed_plugins.json"), data, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // writeConfig writes the config file.

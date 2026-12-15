@@ -33,6 +33,7 @@
     "disablesleep": true,
     "ssh": false
   },
+  "claude_plugins": null,
   "base": {
     "power": {
       "battery": {
