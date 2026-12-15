@@ -5,22 +5,62 @@ weight: 1
 
 ## Install
 
-Download the archive for your platform from the
-[latest release](https://github.com/specsnl/specs-agentic-mode/releases/latest) and put `specs-agentic-mode` on your `PATH`.
-
-Or with Homebrew:
+sam runs on macOS, on Apple silicon and Intel Macs. Install it with Homebrew:
 
 ```sh
 brew install specsnl/tap/specs-agentic-mode
 ```
 
-`specsnl/tap/specs-agentic-mode@rc` tracks the newest tag, release candidates included.
+The cask links the binary twice, as `specs-agentic-mode` and as `sam`, and installs the bash, zsh and fish
+completions for both names; see [Homebrew's shell completion guide](https://docs.brew.sh/Shell-Completion) if your
+shell doesn't pick them up. `specsnl/tap/specs-agentic-mode@rc` tracks the newest tag, release candidates included.
 
-The cask installs the bash, zsh and fish completions; see
-[Homebrew's shell completion guide](https://docs.brew.sh/Shell-Completion) if your shell doesn't pick them up.
-
-## Check
+## Set it up once: `sam install`
 
 ```sh
-specs-agentic-mode version
+sam install
 ```
+
+Run it as your own user; `sudo` asks for your password once. It:
+
+1. **Saves the base**: this Mac's own power settings, per power source (`sleep`, `standby`, `disksleep`, `powernap`
+   and `displaysleep`), `disablesleep`, and whether SSH is on, in `~/.local/state/specs-agentic-mode/base.json`.
+   Every profile builds on the base: a setting a profile leaves out comes from it, so the `laptop` profile, which
+   sets nothing, is the Mac exactly as it was.
+2. **Installs a small root helper** in `/usr/local/libexec/specs-agentic-mode-helper` and a sudoers rule,
+   `/etc/sudoers.d/specs-agentic-mode`, that lets you run that helper, and nothing else, without a password. The
+   helper only accepts the few `pmset` settings sam changes, Remote Login on or off, and the sleep and wake-up
+   commands. That's how sam switches from Herdr or from a launchd agent, where nobody types a password.
+3. **Writes the watcher's launchd agent**, `~/Library/LaunchAgents/nl.specs.agentic-mode.watch.plist`.
+4. Makes `fallback_profile` (`laptop` by default) the active profile.
+
+`sam install` refuses when the Mac already looks like a server: idle sleep and lid-closed sleep both off. The base
+has to be the Mac's own settings, so set them back first. It never overwrites a saved base; run it again after an
+upgrade to update the helper, and `sam status` tells you when that's needed.
+
+## Switch
+
+```sh
+sam profiles       # the profiles, the active one marked with *
+sam use server     # switch
+sam status         # the active profile, the live settings, and what differs
+sam use laptop     # back to the base
+```
+
+`sam use` prints every change it makes. If the live settings differ from what the active profile expects, because
+something was changed by hand, it refuses and says how to keep or undo the change; see
+[Changes made by hand]({{< ref "changes-made-by-hand.md" >}}).
+
+Over SSH, `sam use` also refuses a profile that would cut off your session: one that turns SSH off, or lets the Mac
+sleep as it is now. Pass `--force` when you mean it.
+
+## Uninstall
+
+```sh
+sam uninstall
+brew uninstall specsnl/tap/specs-agentic-mode
+```
+
+`sam uninstall` restores the base, cancels the wake-ups sam scheduled, and removes the helper, the sudoers rule,
+the launchd agent and the state. It restores from the base, never with `pmset restoredefaults`, which would set the
+factory settings instead of yours.

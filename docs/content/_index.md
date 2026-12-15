@@ -13,7 +13,8 @@ layout: hextra-home
 
 <div style="margin-bottom: 3rem">
 {{< hextra/hero-subtitle >}}
-  Switch a Mac between profiles: server, hybrid and laptop.
+  Switch a Mac between profiles: server, hybrid and laptop.<br/>
+  Power, SSH and Claude Code plugins in one command, and nothing changed by hand is lost.
 {{< /hextra/hero-subtitle >}}
 </div>
 
