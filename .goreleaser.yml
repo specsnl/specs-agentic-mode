@@ -51,6 +51,10 @@ homebrew_casks:
     # installs the scripts where each shell looks for them.
     generate_completions_from_executable:
       args: [completion]
+    # The short name: a second link to the same binary. `binaries` has no
+    # target:, and Homebrew allows several binary lines for one file.
+    custom_block: |
+      binary "specs-agentic-mode", target: "sam"
     hooks:
       post:
         install_steps: |
