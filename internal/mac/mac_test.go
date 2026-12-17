@@ -179,3 +179,12 @@ func TestSource_Flag(t *testing.T) {
 		t.Error("the pmset flags are wrong")
 	}
 }
+
+// Every interface counts, the one without a link too: that's an adapter in a
+// power cut, with the router off.
+func TestParseEther(t *testing.T) {
+	got := mac.ParseEther(fixture(t, "ifconfig.txt"))
+	if want := []string{"00:00:5e:00:53:01", "00:00:5e:00:53:02"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseEther = %v, want %v", got, want)
+	}
+}

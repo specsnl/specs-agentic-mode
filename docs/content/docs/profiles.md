@@ -23,7 +23,7 @@ At home, cabled to the router and on power, reachable over a VPN. It never sleep
 and the display goes off after 5 minutes. SSH is on. crit, which opens a browser for a plan review that nobody at a
 server answers, is off, so a coding agent's plan approval stays in the terminal.
 
-Its automatic switches (from v0.2.0): `away` switches to `laptop` when the Mac runs on battery and its cabled network
+Its automatic switches: `away` switches to `laptop` when the Mac runs on battery and its cabled network
 adapter is gone, because it was taken along. That needs the adapter's MAC address; see
 [Running it at home]({{< ref "running-it-at-home.md" >}}). `power_cut` keeps the Mac running on battery while the
 adapter is still there, then sleeps it and wakes it up now and then to see whether the power is back.
@@ -32,7 +32,7 @@ adapter is still there, then sleeps it and wakes it up now and then to see wheth
 
 At the office: you work at the Mac, and when you walk away you control it from your phone. It never idles to sleep,
 and stays awake with the lid closed on power only: closing the lid on battery sleeps it as usual. SSH is on. crit
-stays on, since someone usually sits at the Mac. Below 20% battery it switches to `laptop` (from v0.2.0).
+stays on, since someone usually sits at the Mac. Below 20% battery it switches to `laptop`.
 
 ### `laptop`
 

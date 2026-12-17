@@ -33,7 +33,8 @@ Run it as your own user; `sudo` asks for your password once. It:
    `/etc/sudoers.d/specs-agentic-mode`, that lets you run that helper, and nothing else, without a password. The
    helper only accepts the few `pmset` settings sam changes, Remote Login on or off, and the sleep and wake-up
    commands. That's how sam switches from Herdr or from a launchd agent, where nobody types a password.
-3. **Writes the watcher's launchd agent**, `~/Library/LaunchAgents/nl.specs.agentic-mode.watch.plist`.
+3. **Starts the watcher's launchd agent**, `~/Library/LaunchAgents/nl.specs.agentic-mode.watch.plist`, which
+   switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}}).
 4. Makes `fallback_profile` (`laptop` by default) the active profile.
 
 `sam install` refuses when the Mac already looks like a server: idle sleep and lid-closed sleep both off. The base

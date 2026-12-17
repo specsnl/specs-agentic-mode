@@ -1,0 +1,357 @@
+package watch_test
+
+import (
+	"bytes"
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/mac/mactest"
+	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
+	"github.com/specsnl/specs-agentic-mode/internal/watch"
+)
+
+const adapter = "aa:bb:cc:dd:ee:ff"
+
+// env is a fake Mac with a profile applied.
+type env struct {
+	t *testing.T
+
+	cfg      config.Config
+	base     mac.Settings
+	active   string
+	live     mac.State
+	adapters []string
+
+	// calls holds every helper call, switch and notification, in order.
+	calls []string
+}
+
+func newEnv(t *testing.T, yaml, active string) *env {
+	t.Helper()
+
+	cfg, err := config.Parse([]byte(yaml))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e := &env{t: t, cfg: cfg, base: mactest.Laptop().Settings, live: mactest.Laptop(), adapters: []string{adapter}}
+	e.apply(active)
+	e.calls = nil
+
+	return e
+}
+
+func (e *env) apply(name string) mac.Settings {
+	e.active = name
+	e.live.Settings = profile.Expect(e.base, e.cfg.Profiles[name].Settings(), e.live.Supply.Source).Settings
+
+	return e.live.Settings
+}
+
+func (e *env) Load(context.Context) (watch.Snapshot, error) {
+	p := e.cfg.Profiles[e.active]
+	a := &state.Active{Profile: e.active, Hash: p.Hash(), Applied: p.Settings()}
+
+	return watch.Snapshot{
+		Config: e.cfg, Active: a, Live: e.live,
+		Diffs: profile.Compare(e.live, e.base, a, p),
+	}, nil
+}
+
+func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
+
+func (e *env) Switch(_ context.Context, name string) (mac.Settings, error) {
+	e.calls = append(e.calls, "switch "+name)
+
+	return e.apply(name), nil
+}
+
+func (e *env) Helper(_ context.Context, args ...string) error {
+	e.calls = append(e.calls, "helper "+strings.Join(args, " "))
+
+	if args[0] == "pmset" && args[2] == profile.DisableSleep {
+		e.live.Settings.DisableSleep = args[3] == "1"
+	}
+
+	return nil
+}
+
+func (e *env) Notify(_ context.Context, message string) error {
+	e.calls = append(e.calls, "notify "+message)
+
+	return nil
+}
+
+// clock is a fake clock.
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+
+func (c *clock) advance(d time.Duration) { c.now = c.now.Add(d) }
+
+func newWatcher(e *env) (*watch.Watcher, *clock, *bytes.Buffer) {
+	c := &clock{now: time.Date(2026, 12, 31, 22, 0, 0, 0, time.Local)}
+
+	var log bytes.Buffer
+
+	return &watch.Watcher{Env: e, Now: c.Now, Log: &log}, c, &log
+}
+
+func check(t *testing.T, w *watch.Watcher, e *env, want ...string) {
+	t.Helper()
+
+	e.calls = nil
+
+	if err := w.Check(t.Context()); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+
+	if !reflect.DeepEqual(e.calls, want) && (len(e.calls) != 0 || len(want) != 0) {
+		t.Errorf("Check did\n  %q\nwant\n  %q", e.calls, want)
+	}
+}
+
+const serverWithAdapter = "profiles:\n  server:\n    away: { adapter_mac: \"" + adapter + "\" }\n"
+
+func TestAway_TakenAlong(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	// Unplugged and taken along: on battery, no adapter, twice in a row.
+	e.live.Supply.Source = mac.Battery
+	e.adapters = []string{"11:22:33:44:55:66"}
+
+	check(t, w, e)
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+	)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+}
+
+// The adapter back between the two checks: no switch.
+func TestAway_StreakResets(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.adapters = nil
+
+	check(t, w, e)
+
+	e.adapters = []string{adapter}
+
+	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+
+	e.adapters = nil
+
+	check(t, w, e)
+
+	if e.active != "server" {
+		t.Errorf("switched to %s on a broken streak", e.active)
+	}
+}
+
+// Unplugged at the desk, still on AC: nothing.
+func TestAway_AdapterGoneOnPower(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, _, _ := newWatcher(e)
+	e.adapters = nil
+
+	check(t, w, e)
+	check(t, w, e)
+	check(t, w, e)
+}
+
+// Without adapter_mac, away does nothing.
+func TestAway_WithoutAdapterMAC(t *testing.T) {
+	e := newEnv(t, "profiles:\n  server:\n    power_cut: null\n", "server")
+	w, _, _ := newWatcher(e)
+	e.live.Supply.Source = mac.Battery
+	e.adapters = nil
+
+	check(t, w, e)
+	check(t, w, e)
+	check(t, w, e)
+}
+
+// A closed lid in a profile that sleeps with the lid closed: sleep after the switch.
+func TestSwitch_SleepsWithTheLidClosed(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Lid.Closed = true
+	e.adapters = nil
+
+	check(t, w, e)
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+		"helper sleepnow",
+	)
+}
+
+func TestPowerCut(t *testing.T) {
+	e := newEnv(t, serverWithAdapter+"    power_cut: { max_minutes: 60, min_battery_percent: 20, wake_every_minutes: 30 }\n", "server")
+	w, c, log := newWatcher(e)
+
+	check(t, w, e)
+
+	// The router is off too: on battery, the adapter is still there.
+	e.live.Supply.Source = mac.Battery
+
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(59 * time.Minute)
+	check(t, w, e)
+
+	// After max_minutes: a wake-up in 30 minutes, lid-closed sleep back on, and sleep.
+	c.advance(time.Minute)
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper sleepnow",
+	)
+
+	// Woken up, still on battery: the next wake-up, and sleep again.
+	c.advance(30 * time.Minute)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:00:00",
+		"helper sleepnow",
+	)
+
+	// Woken up with the power back: cancel, and apply the profile again.
+	c.advance(30 * time.Minute)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"switch server",
+		"notify The power is back: server again.",
+	)
+
+	if !e.live.Settings.DisableSleep {
+		t.Error("disablesleep is not back on")
+	}
+
+	// Back to normal: nothing.
+	check(t, w, e)
+
+	if !strings.Contains(log.String(), "power cut: sleeping, waking every 30 minutes") {
+		t.Errorf("log = %s", log)
+	}
+}
+
+func TestPowerCut_LowBatteryFirst(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+
+	e.live.Supply.BatteryPercent = new(19)
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"helper wake-at 12/31/26 22:30:00",
+		"helper sleepnow",
+	)
+}
+
+// The power back before the Mac slept: nothing to undo.
+func TestPowerCut_ShortCut(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+
+	c.advance(10 * time.Minute)
+
+	e.live.Supply.Source = mac.Power
+	check(t, w, e)
+
+	// A later cut starts counting again.
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+}
+
+func TestLowBattery(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(25)
+
+	check(t, w, e, "helper pmset -a disablesleep 0")
+
+	e.live.Supply.BatteryPercent = new(19)
+
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: the battery is below 20%.",
+	)
+}
+
+// hybrid's disablesleep follows the power source, and the Mac sleeps when it
+// goes to battery with the lid closed.
+func TestAwakeOnPower(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "helper pmset -a disablesleep 0")
+
+	// No repeat while the source stays the same.
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Power
+	check(t, w, e, "helper pmset -a disablesleep 1")
+
+	e.live.Lid.Closed = true
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "helper pmset -a disablesleep 0", "helper sleepnow")
+}
+
+// The watcher tells once when the live settings differ.
+func TestDifferences(t *testing.T) {
+	e := newEnv(t, "", "laptop")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Settings.Power[mac.Power]["displaysleep"] = 1
+
+	check(t, w, e, "notify The live settings differ from laptop: see sam status.")
+	check(t, w, e)
+}
+
+type notInstalled struct{ env }
+
+func (notInstalled) Load(context.Context) (watch.Snapshot, error) { return watch.Snapshot{}, nil }
+
+func TestNotInstalled(t *testing.T) {
+	e := &notInstalled{env{t: t}}
+	w := &watch.Watcher{Env: e, Now: time.Now}
+
+	if err := w.Check(t.Context()); err != nil || e.calls != nil {
+		t.Errorf("Check before install = %v, %q", err, e.calls)
+	}
+}

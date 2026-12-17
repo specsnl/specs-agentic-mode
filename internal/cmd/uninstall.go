@@ -13,6 +13,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/xdg"
 )
 
@@ -148,7 +149,7 @@ func (d deps) removeAgent(cmd *cobra.Command) error {
 
 	// It isn't loaded until the next login after install; that's no error.
 	_, _ = d.runnerFor(cmd).Output(cmd.Context(), infra.Command{
-		Name: "/bin/launchctl", Args: []string{"bootout", launchd.Target(uid)}, Stderr: io.Discard,
+		Name: mac.Launchctl, Args: []string{"bootout", launchd.Target(uid)}, Stderr: io.Discard,
 	})
 
 	if err := os.Remove(launchd.PlistPath(home)); err != nil && !errors.Is(err, fs.ErrNotExist) {

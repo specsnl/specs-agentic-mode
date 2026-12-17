@@ -305,3 +305,30 @@ func ParseClamshell(out []byte) Lid {
 
 	return Lid{Present: true, Closed: string(m[1]) == "Yes"}
 }
+
+// Ifconfig is ifconfig, by absolute path.
+const Ifconfig = "/sbin/ifconfig"
+
+var ether = regexp.MustCompile(`(?m)^\s+ether ([0-9a-fA-F:]{17})\b`)
+
+// ParseEther returns the MAC addresses in `ifconfig` output, in lowercase:
+// every interface there is, connected or not.
+func ParseEther(out []byte) []string {
+	var macs []string
+
+	for _, m := range ether.FindAllSubmatch(out, -1) {
+		macs = append(macs, strings.ToLower(string(m[1])))
+	}
+
+	return macs
+}
+
+// ReadAdapters returns the MAC addresses of the network interfaces there are.
+func (r Reader) ReadAdapters(ctx context.Context) ([]string, error) {
+	out, err := r.Runner.Output(ctx, infra.Command{Name: Ifconfig})
+	if err != nil {
+		return nil, fmt.Errorf("read the network interfaces: %w", err)
+	}
+
+	return ParseEther(out), nil
+}

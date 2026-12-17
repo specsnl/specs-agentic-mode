@@ -61,6 +61,10 @@ type deps struct {
 
 	// executable is the path of the running binary; nil is os.Executable.
 	executable func() (string, error)
+
+	// stream runs a program that reports events line by line; nil is
+	// infra.ExecRunner.Stream.
+	stream func(ctx context.Context, c infra.Command, line func(string)) error
 }
 
 func (d deps) clock() time.Time {
@@ -201,7 +205,7 @@ func newRootCmd(d deps) *cobra.Command {
 		newUninstallCmd(d),
 		newUseCmd(d),
 		newVersionCmd(),
-		newWatchCmd(),
+		newWatchCmd(d),
 	)
 
 	return cmd

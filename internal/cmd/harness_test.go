@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -34,6 +35,9 @@ type harness struct {
 	helper string
 	now    time.Time
 	uid    int
+
+	// stream fakes pmset -g pslog; nil blocks until the context ends.
+	stream func(ctx context.Context, c infra.Command, line func(string)) error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -167,6 +171,14 @@ func (h *harness) installed(name string) {
 func (h *harness) run(args ...string) (string, string, error) {
 	h.t.Helper()
 
+	return h.runContext(context.Background(), args...)
+}
+
+// runContext is run with a context, for a command that runs until it's
+// cancelled.
+func (h *harness) runContext(ctx context.Context, args ...string) (string, string, error) {
+	h.t.Helper()
+
 	var stdout, stderr bytes.Buffer
 
 	root := newRootCmd(deps{
@@ -178,6 +190,15 @@ func (h *harness) run(args ...string) (string, string, error) {
 		executable: func() (string, error) {
 			return "/opt/homebrew/Caskroom/specs-agentic-mode/0.1.0/specs-agentic-mode", nil
 		},
+		stream: func(ctx context.Context, c infra.Command, line func(string)) error {
+			if h.stream != nil {
+				return h.stream(ctx, c, line)
+			}
+
+			<-ctx.Done()
+
+			return ctx.Err()
+		},
 	})
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
@@ -185,7 +206,7 @@ func (h *harness) run(args ...string) (string, string, error) {
 	// Never nil: Cobra reads os.Args for nil, which holds the test binary's flags.
 	root.SetArgs(append([]string{}, args...))
 
-	err := root.Execute()
+	err := root.ExecuteContext(ctx)
 
 	return stdout.String(), stderr.String(), err
 }
