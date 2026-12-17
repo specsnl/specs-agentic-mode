@@ -131,6 +131,8 @@ Rulesets.
 ```text
 specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
+├── herdr/
+│   └── agentic-mode/    # the Herdr mod: main.js and mod.json; `herdr-app check herdr/agentic-mode`
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles

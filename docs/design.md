@@ -146,6 +146,13 @@ Without `adapter_mac`, any time on battery counts as a power cut, and `away` doe
 like `sam use --force`: nobody is there to keep a change made by hand. The logic is in `internal/watch` behind an
 `Env`, so the tests drive it with a fake Mac and a fake clock.
 
+## The Herdr mod
+
+`herdr/agentic-mode/` is a Herdr mod: a bar with the active profile and its warnings, a menu, and a palette entry per
+profile. It only runs the CLI (`profiles --json`, `status --json`, `use`), so the CLI stays the one place that
+switches. Herdr's palette entries are static in `mod.json`, so the mod rewrites them when the profiles change.
+`agents()` has no start time, so it takes the Claude session's start from its foreground process (`hc get`, `ps`).
+
 ## The alias
 
 The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both
@@ -189,6 +196,8 @@ names in the bash, zsh and fish scripts.
 ```text
 specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
+├── herdr/
+│   └── agentic-mode/    # the Herdr mod
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles

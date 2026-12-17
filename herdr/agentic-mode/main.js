@@ -1,0 +1,184 @@
+// Agentic mode: shows the active sam profile at the bottom of the window,
+// warns when the live settings differ from it or when Claude Code sessions
+// from before the last switch still run, and switches profiles from the
+// command palette ("Profile: <name>") or from a click on the bar.
+//
+// Everything goes through the specs-agentic-mode CLI: `profiles --json`,
+// `status --json` and `use <profile>`.
+
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import {
+  exec, hc, agents, theme, notify, openOverlay, closeOverlay, props, nextCommand,
+  checking, appHome, readTextFile, writeTextFile, window, shared, setShared,
+} from "herdr";
+
+const SAM = "specs-agentic-mode";
+const MOD = "agentic-mode";
+const STATE = "agentic-mode/state";
+const REFRESH_MS = 30000;
+
+// "[[dd-]hh:]mm:ss", as ps prints etime, in seconds.
+function seconds(etime) {
+  const [days, rest] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  return rest.split(":").map(Number).reduce((total, part) => total * 60 + part, 0) + Number(days) * 86400;
+}
+
+async function sam(args) {
+  const r = await exec(SAM, args, { timeout: 120000 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `${SAM} ${args.join(" ")} failed`);
+  return r.stdout;
+}
+
+// When the Claude Code session in each agent's terminal started, in epoch ms,
+// from its foreground process; cache maps an address to { pid, ms }.
+async function claudeStarts(cache) {
+  const claude = agents().filter((a) => a.program?.key === "claude" || (a.app ?? "").startsWith("claude"));
+  const fresh = [];
+
+  for (const a of claude) {
+    const r = await hc(["get", a.address, "--json"]).catch(() => null);
+    if (!r || r.code !== 0) continue;
+    const fg = JSON.parse(r.stdout).foreground;
+    if (!fg?.pid || fg.name !== "claude") continue;
+    if (cache[a.address]?.pid !== fg.pid) fresh.push({ address: a.address, pid: fg.pid });
+  }
+
+  if (fresh.length > 0) {
+    const ps = await exec("ps", ["-o", "pid=,etime=", "-p", fresh.map((f) => f.pid).join(",")]).catch(() => null);
+    const now = Date.now();
+    for (const line of (ps?.stdout ?? "").split("\n")) {
+      const [pid, etime] = line.trim().split(/\s+/);
+      const f = fresh.find((x) => String(x.pid) === pid);
+      if (f && etime) cache[f.address] = { pid: f.pid, ms: now - seconds(etime) * 1000 };
+    }
+  }
+
+  const live = new Set(claude.map((a) => a.address));
+  for (const address of Object.keys(cache)) if (!live.has(address)) delete cache[address];
+  return cache;
+}
+
+// The palette has an entry per profile. mod.json is read each time the palette
+// opens, so rewrite its entries when the profiles change.
+async function syncPalette(profiles) {
+  const path = `${appHome()}/mods/${MOD}/mod.json`;
+  const text = await readTextFile(path);
+  if (text == null) return;
+  const json = JSON.parse(text);
+  const palette = profiles.map((p) => ({
+    title: `Profile: ${p.name}`,
+    command: `${MOD}.use-${p.name}`,
+    words: `sam agentic mode switch ${p.description ?? ""}`.trim(),
+  }));
+  if (JSON.stringify(json.palette) === JSON.stringify(palette)) return;
+  json.palette = palette;
+  await writeTextFile(path, `${JSON.stringify(json, null, 2)}\n`, text);
+}
+
+// Reads sam's status and profiles, and which Claude sessions started before the
+// last switch, into the shared state the bar and its menu draw from.
+async function load(cache) {
+  try {
+    const [status, profiles] = await Promise.all([sam(["status", "--json"]), sam(["profiles", "--json"])]);
+    const st = JSON.parse(status);
+    const list = JSON.parse(profiles);
+    const since = Date.parse(st.profile?.since ?? "");
+    const starts = await claudeStarts(cache);
+    const stale = Number.isNaN(since) ? [] : Object.keys(starts).filter((address) => starts[address].ms < since);
+
+    setShared(STATE, {
+      installed: st.installed,
+      profile: st.profile?.name ?? null,
+      profiles: list,
+      differences: st.differences.length,
+      warnings: st.warnings,
+      stale,
+      error: null,
+    });
+    await syncPalette(list);
+  } catch (e) {
+    setShared(STATE, { ...(shared(STATE) ?? {}), error: String(e.message ?? e) });
+  }
+}
+
+async function use(name, cache) {
+  try {
+    const out = await sam(["use", name]);
+    notify({ title: `Profile ${name}`, body: out.trim(), level: "success" });
+  } catch (e) {
+    notify({ title: `sam use ${name}`, body: String(e.message ?? e), level: "warning", timeout: 15000 });
+  }
+  await load(cache);
+}
+
+export default class AgenticMode extends View {
+  init(_props, cx) {
+    this.cache = {};
+    this.menu = Boolean(props()?.menu);
+    if (this.menu || checking()) return;
+
+    cx.timer.every(REFRESH_MS, (cx) => {
+      if (window()?.visible === false) return;
+      cx.spawn(async (cx) => { await load(this.cache); cx.notify(); });
+    });
+    cx.spawn(async (cx) => { await load(this.cache); cx.notify(); });
+
+    // "agentic-mode.use-<profile>" from the palette.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        const name = command.replace(`${MOD}.`, "").replace(/^use-/, "");
+        if (name !== command && name !== "") await use(name, this.cache);
+        cx.notify();
+      }
+    });
+  }
+
+  render() {
+    return this.menu ? this.renderMenu() : this.renderBar();
+  }
+
+  renderBar() {
+    const t = theme();
+    const s = shared(STATE) ?? {};
+    const warn = (text) => div().text_color(t.blocked).child(text);
+
+    let label = "sam";
+    if (s.error && !s.profile) label = "sam: not available";
+    else if (s.installed === false) label = "sam: not installed";
+    else if (s.profile) label = `sam: ${s.profile}`;
+
+    return h_flex().id("root").size_full().px(12).gap(12).items_center()
+      .bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+      .child(h_flex().id("profile").gap(6).items_center().px(6).rounded(4).hover((el) => el.bg(t.hover))
+        .on_click(() => openOverlay({ mod: MOD, props: { menu: true }, kind: "popup", width: 280 }))
+        .child(div().size(7).rounded(4).bg(s.differences > 0 ? t.blocked : t.done))
+        .child(div().text_color(t.foreground).child(label)))
+      .when(s.differences > 0, (el) => el.child(warn(
+        `${s.differences} ${s.differences === 1 ? "setting differs" : "settings differ"}: sam status`)))
+      .when((s.stale ?? []).length > 0, (el) => el.child(warn(
+        `${s.stale.length} Claude ${s.stale.length === 1 ? "session" : "sessions"} from before the switch`)))
+      .when((s.warnings ?? []).length > 0, (el) => el.child(div().text_color(t.dim).truncate().child(s.warnings[0])))
+      .when(Boolean(s.error) && Boolean(s.profile), (el) => el.child(div().text_color(t.dim).truncate().child(s.error)))
+      .child(div().flex_1());
+  }
+
+  renderMenu() {
+    const t = theme();
+    const s = shared(STATE) ?? {};
+    const overlay = props()?.overlay;
+
+    return v_flex().id("menu").p(6).gap(2).bg(t.popover).text_size(13).text_color(t.foreground).children(
+      (s.profiles ?? []).map((p) => h_flex().id(`profile-${p.name}`).gap(8).px(8).py(4).rounded(4)
+        .hover((el) => el.bg(t.hover))
+        .on_click((_e, cx) => {
+          closeOverlay(overlay);
+          cx.spawn(async () => use(p.name, this.cache));
+        })
+        .child(div().w(10).text_color(t.accent).child(p.active ? "●" : ""))
+        .child(v_flex()
+          .child(div().font_semibold().child(p.name))
+          .when(Boolean(p.description), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.description))))));
+  }
+}
