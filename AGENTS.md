@@ -63,9 +63,17 @@ like — runs `go mod tidy` to create it. Commit that `go.sum`: CI runs `go mod 
 
 Push a `v`-prefixed tag (`v1.2.0`, or `v1.2.0-rc.1` for a release candidate). The `Release` workflow then:
 
-- runs goreleaser, which publishes the archives and `checksums.txt` to a GitHub release;
+- runs goreleaser, which signs the darwin binaries with the specsnl Developer ID, has Apple notarize them, and
+  publishes the archives and `checksums.txt` to a GitHub release;
 - updates the `specs-agentic-mode@rc` cask in `specsnl/homebrew-tap` on every tag, and the `specs-agentic-mode` cask on
   finals only;
+
+Signing needs five organisation secrets, the files in base64:
+
+- `MACOS_SIGN_P12` and `MACOS_SIGN_PASSWORD`: the Developer ID Application certificate and its password;
+- `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER_ID`: the App Store Connect API key.
+
+A release fails without them, so an unsigned binary never ships; `task release:dry-run` builds unsigned.
 
 The rulesets for `main` and for tags are in `.github/rulesets/`; import them under the repository's Settings → Rules →
 Rulesets.

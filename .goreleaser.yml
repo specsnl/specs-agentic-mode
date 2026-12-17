@@ -22,6 +22,24 @@ archives:
     # architecture alone, and the version is already in the URL's path.
     name_template: "specs-agentic-mode_{{ .Os }}_{{ .Arch }}"
 
+# Homebrew quarantines what a cask downloads, and Gatekeeper then runs only a
+# binary signed with a Developer ID and notarized by Apple. A release signs
+# with the specsnl Developer ID and fails without its secrets, so an unsigned
+# binary never ships; a snapshot builds unsigned.
+notarize:
+  macos:
+    - enabled: "{{ not .IsSnapshot }}"
+      ids: [specs-agentic-mode]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
 checksum:
   name_template: "checksums.txt"
 
@@ -56,12 +74,6 @@ homebrew_casks:
     custom_block: |
       binary "specs-agentic-mode", target: "sam"
       generate_completions_from_executable "specs-agentic-mode", "completion", base_name: "sam", shells: [:fish]
-    hooks:
-      pre:
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/specs-agentic-mode"]
-          end
 
   # The stable channel: the same cask under the plain name, skipped whenever the
   # tag is a prerelease, so `brew install specsnl/tap/specs-agentic-mode` never
