@@ -42,3 +42,16 @@ func TestMac_Desktop(t *testing.T) {
 		t.Errorf("Read = %+v, %v; want %+v", got, err, m.State())
 	}
 }
+
+func TestMac_Ports(t *testing.T) {
+	m := mactest.New()
+	m.Ports = []mac.Adapter{
+		{Name: "Wi-Fi", Device: "en0", MAC: "00:00:5e:00:53:01", Active: true},
+		{Name: "USB 10/100/1000 LAN", Device: "en7", MAC: "00:00:5e:00:53:07", Active: true},
+	}
+
+	got, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadCabled(t.Context())
+	if err != nil || !reflect.DeepEqual(got, m.Ports[1:]) {
+		t.Errorf("ReadCabled = %+v, %v; want %+v", got, err, m.Ports[1:])
+	}
+}

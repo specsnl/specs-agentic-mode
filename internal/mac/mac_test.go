@@ -188,3 +188,67 @@ func TestParseEther(t *testing.T) {
 		t.Errorf("ParseEther = %v, want %v", got, want)
 	}
 }
+
+func TestParseHardwarePorts(t *testing.T) {
+	ports := mac.ParseHardwarePorts(fixture(t, "networksetup-ports.txt"))
+
+	if len(ports) != 7 {
+		t.Fatalf("ParseHardwarePorts = %d ports, want 7: %+v", len(ports), ports)
+	}
+
+	want := mac.Port{Name: "USB 10/100/1G/2.5G LAN", Device: "en7", MAC: "00:00:5e:00:53:07"}
+	if ports[1] != want {
+		t.Errorf("ports[1] = %+v, want %+v (the address in lowercase)", ports[1], want)
+	}
+
+	if got := mac.ParseHardwarePorts([]byte("Hardware Port: Bluetooth PAN\nDevice: en9\nEthernet Address: N/A\n")); len(got) != 1 || got[0].MAC != "" {
+		t.Errorf("a port without an address = %+v", got)
+	}
+}
+
+func TestParseLinks(t *testing.T) {
+	got := mac.ParseLinks(fixture(t, "ifconfig-cabled.txt"))
+	if want := map[string]bool{"en0": true, "en13": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseLinks = %v, want %v", got, want)
+	}
+}
+
+// Wi-Fi, Thunderbolt, the bridge and the virtual ports with a locally
+// administered address are left out; the adapter without a link is kept.
+func TestCabled(t *testing.T) {
+	got := mac.Cabled(mac.ParseHardwarePorts(fixture(t, "networksetup-ports.txt")), mac.ParseLinks(fixture(t, "ifconfig-cabled.txt")))
+
+	want := []mac.Adapter{
+		{Name: "USB 10/100/1G/2.5G LAN", Device: "en7", MAC: "00:00:5e:00:53:07"},
+		{Name: "USB 10/100/1G/2.5G/5G/10G LAN", Device: "en13", MAC: "00:00:5e:00:53:13", Active: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Cabled = %+v, want %+v", got, want)
+	}
+}
+
+func TestReader_ReadCabled(t *testing.T) {
+	outputs := map[string]string{
+		"/usr/sbin/networksetup -listallhardwareports": "networksetup-ports.txt",
+		"/sbin/ifconfig": "ifconfig-cabled.txt",
+	}
+
+	runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+		name, ok := outputs[c.Command.String()]
+		if !ok {
+			t.Fatalf("unexpected call %s", c.Command)
+		}
+
+		return fixture(t, name), nil
+	}}
+
+	adapters, err := mac.Reader{Runner: runner}.ReadCabled(t.Context())
+	if err != nil || len(adapters) != 2 || !adapters[1].Active {
+		t.Errorf("ReadCabled = %+v, %v", adapters, err)
+	}
+
+	failing := &infratest.Runner{Handle: func(infratest.Call) ([]byte, error) { return nil, errors.New("boom") }}
+	if _, err := (mac.Reader{Runner: failing}).ReadCabled(t.Context()); err == nil {
+		t.Error("ReadCabled ignores a failing networksetup")
+	}
+}
