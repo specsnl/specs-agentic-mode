@@ -1,0 +1,36 @@
+fallback_profile: laptop
+profiles:
+  hybrid:
+    description: At the office, controllable from your phone
+    idle_sleep: never
+    lid_closed: awake_on_power
+    ssh: true
+    low_battery:
+      min_battery_percent: 20
+      switch_to: laptop
+  laptop:
+    description: The power settings this Mac had before sam
+    idle_sleep: base
+    lid_closed: base
+  server:
+    description: At home on ethernet and power, reachable from anywhere
+    idle_sleep: never
+    lid_closed: awake
+    display_sleep_minutes:
+      power: 5
+      battery: 5
+    ssh: true
+    claude:
+      disable_plugins:
+        - crit
+    away:
+      adapter_mac: 00:00:5e:00:53:13
+      switch_to: laptop
+    power_cut:
+      max_minutes: 240
+      min_battery_percent: 20
+      wake_every_minutes: 30
+  travel:
+    idle_sleep: base
+    lid_closed: base
+    ssh: false

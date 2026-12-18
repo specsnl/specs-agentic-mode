@@ -3,32 +3,37 @@ title: Commands
 weight: 9
 ---
 
-`specs-agentic-mode` and `sam` are the same binary. Every command except `version`, `completion` and `help` first
+`specs-agentic-mode` and `sam` are the same binary. Every command except `version`, `completion`, `config` and `help` first
 compares the live settings with the active profile and prints the differences on stderr; see
 [Changes made by hand]({{< ref "changes-made-by-hand.md" >}}).
 
-| Command                          | Does                                                                                                  |
-|----------------------------------|-------------------------------------------------------------------------------------------------------|
-| `sam install`                    | Saves the base, installs the root helper, its sudoers rule and the watcher's launchd agent            |
-| `sam use <profile>`              | Switches to a profile                                                                                 |
-| `sam profiles`                   | Lists the profiles; the active one is marked with `*`                                                 |
-| `sam status`                     | The active profile, the live settings, the helper, the automatic switches and the differences         |
-| `sam base save`                  | Takes changes made by hand into the base                                                              |
-| `sam watch`                      | Run by launchd: switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}}) |
-| `sam uninstall`                  | Restores the base and removes everything `install` added                                              |
-| `sam completion bash\|zsh\|fish` | Shell completion for both names, including profile names                                              |
-| `sam version`                    | The version                                                                                           |
+| Command                          | Does                                                                                                                |
+|----------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `sam install`                    | Saves the base, installs the root helper, its sudoers rule and the watcher's launchd agent                          |
+| `sam use <profile>`              | Switches to a profile                                                                                               |
+| `sam profiles`                   | Lists the profiles; the active one is marked with `*`                                                               |
+| `sam status`                     | The active profile, the live settings, the helper, the automatic switches and the differences                       |
+| `sam base save`                  | Takes changes made by hand into the base                                                                            |
+| `sam watch`                      | Run by launchd: switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}})               |
+| `sam uninstall`                  | Restores the base and removes everything `install` added                                                            |
+| `sam config init`                | Writes the config file, with this Mac's cabled network adapter; see [Configuration]({{< ref "configuration.md" >}}) |
+| `sam config show`                | The config sam uses: the file merged with the defaults                                                              |
+| `sam config path`                | Where the config file is, or goes                                                                                   |
+| `sam completion bash\|zsh\|fish` | Shell completion for both names, including profile names                                                            |
+| `sam version`                    | The version                                                                                                         |
 
 ## Flags
 
-| Flag              | Of                   | Does                                                                               |
-|-------------------|----------------------|------------------------------------------------------------------------------------|
-| `--force`         | `use`                | Switches even when a change made by hand would be lost, or the SSH session cut off |
-| `--force`         | `uninstall`          | Restores the base over SSH even when it turns SSH off                              |
-| `--json`          | `profiles`, `status` | JSON on stdout: `name`, `description` and `active` per profile; the whole status   |
-| `--dont-prettify` | `version`            | The bare version                                                                   |
-| `--version`       | `sam`                | The bare version                                                                   |
-| `--debug`         | every command        | Debug diagnostics on stderr                                                        |
+| Flag              | Of                                  | Does                                                                                         |
+|-------------------|-------------------------------------|----------------------------------------------------------------------------------------------|
+| `--force`         | `use`                               | Switches even when a change made by hand would be lost, or the SSH session cut off           |
+| `--force`         | `uninstall`                         | Restores the base over SSH even when it turns SSH off                                        |
+| `--force`         | `config init`                       | Overwrites the config file                                                                   |
+| `--full`          | `config init`                       | Writes every key at its default, with what it does                                           |
+| `--json`          | `profiles`, `status`, `config show` | JSON on stdout: `name`, `description` and `active` per profile; the whole status; the config |
+| `--dont-prettify` | `version`                           | The bare version                                                                             |
+| `--version`       | `sam`                               | The bare version                                                                             |
+| `--debug`         | every command                       | Debug diagnostics on stderr                                                                  |
 
 ## `sam use` refuses
 

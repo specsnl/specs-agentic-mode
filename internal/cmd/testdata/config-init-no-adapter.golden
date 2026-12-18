@@ -1,0 +1,9 @@
+# The keys left out keep their defaults: `sam config show` prints them,
+# and `sam config init --full` writes them all with what they do.
+profiles:
+  server:
+    away:
+      # No cabled network adapter is connected: plug it in, and run `sam config init --force`,
+      # or set one of these:
+      #   00:00:5e:00:53:07  USB 10/100/1G/2.5G LAN (en7), no link
+      adapter_mac: ""

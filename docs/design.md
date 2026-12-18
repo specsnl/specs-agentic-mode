@@ -179,6 +179,7 @@ runs right after the archive is unpacked.
 | Plugins in `~/.claude/settings.json`, not `--settings`      | Every way of starting Claude Code reads it, without a wrapper or a flag                |
 | A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                |
 | A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper |
+| One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`    |
 
 ## CLI
 
@@ -191,6 +192,9 @@ runs right after the archive is unpacked.
 | `sam base save`                        | Takes changes made by hand into the base                                                   |
 | `sam watch`                            | Run by launchd: switches automatically on power, adapter, battery and lid events           |
 | `sam uninstall [--force]`              | Restores the base and removes everything `install` added                                   |
+| `sam config init [--full] [--force]`   | Writes the config file, with the cabled network adapter that is connected                  |
+| `sam config show [--json]`             | The config sam uses: the file merged with the defaults                                     |
+| `sam config path`                      | Where the config file is, or goes                                                          |
 | `sam completion bash\|zsh\|fish`       | Shell completion for both names, including profile names                                   |
 | `specs-agentic-mode version`           | Print the version                                                                          |
 | `specs-agentic-mode --version`         | Same as `version --dont-prettify`                                                          |
@@ -206,7 +210,7 @@ specs-agentic-mode/
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
-    ├── mac/         # reads the live state: pmset, ioreg and launchctl, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl and the network adapters, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
     ├── state/       # the state directory: the base, the active profile
     ├── helper/      # the embedded root helper and the sudoers rule

@@ -1,0 +1,57 @@
+# The specs-agentic-mode config, with every key at its default. A key left out
+# keeps its default, so the file only needs what differs from it; `sam config
+# show` prints the result.
+
+# Where the automatic switches go unless they say otherwise, and the active
+# profile after `sam install`.
+fallback_profile: laptop
+
+# A profile name is lowercase letters, digits and dashes, starting with a
+# letter. A profile the defaults don't have starts empty: the base, the Mac's
+# own settings that `sam install` saved. Every key works in every profile.
+profiles:
+  server:
+    # Shown by `sam profiles` and `sam status`.
+    description: At home on ethernet and power, reachable from anywhere
+    # base; never; never_on_power (battery keeps the base's).
+    idle_sleep: never
+    # base; awake; awake_on_power; awake_on_power_with_display, macOS's own
+    # clamshell mode: awake on power with an external display.
+    lid_closed: awake
+    # 0 (never) to 1440 per power source; one left out is the base's.
+    display_sleep_minutes:
+      power: 5
+      battery: 5
+    # Remote Login: true or false; left out is the base's.
+    ssh: true
+    # Claude Code plugins: name@marketplace, or a bare name for that plugin in
+    # every marketplace it's installed from.
+    claude:
+      disable_plugins: [crit]
+      # enable_plugins: []
+    # On battery, with the cabled adapter gone twice in a row: the Mac was taken
+    # along, so switch to switch_to. null turns an automatic switch off.
+    away:
+      # The cabled adapter's MAC address; empty turns away off.
+      adapter_mac: ""
+      switch_to: laptop
+    # On battery with the adapter still there: keep running, and sleep after
+    # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
+    # up every wake_every_minutes (1 to 1440) to check for power.
+    power_cut:
+      max_minutes: 240
+      min_battery_percent: 20
+      wake_every_minutes: 30
+
+  hybrid:
+    description: At the office, controllable from your phone
+    idle_sleep: never
+    lid_closed: awake_on_power
+    ssh: true
+    # On battery, below min_battery_percent (1 to 99): switch to switch_to.
+    low_battery:
+      min_battery_percent: 20
+      switch_to: laptop
+
+  laptop:
+    description: The power settings this Mac had before sam

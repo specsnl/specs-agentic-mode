@@ -105,7 +105,7 @@ Rulesets.
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
-  (`mactest.Mac`) that answers `pmset`, `ioreg` and `launchctl`.
+  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup` and `ifconfig`.
 - **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
   checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
   can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`.
@@ -115,8 +115,10 @@ Rulesets.
   serials, UUIDs, MAC addresses, host or user names.
 - **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from
   `$XDG_CONFIG_HOME/specs-agentic-mode` only: the settings are per Mac, and the watcher runs from `/`. A new profile
-  setting is a field on `config.Profile` with a `yaml` tag, its default in `Default()` and its checks in
-  `Validate()`; a setting `use` applies also goes into `config.Settings`, so it counts in the profile's hash. A file
+  setting is a field on `config.Profile` with a `yaml` tag (`omitempty`, so `config show` leaves it out when unset),
+  its default in `Default()`, its checks in `Validate()`, and a line in `internal/config/example.yml`, the annotated
+  file that `config init --full` writes and the docs show; tests fail without it. A setting `use` applies also goes
+  into `config.Settings`, so it counts in the profile's hash. A file
   is merged per profile with the defaults. Unknown keys are an error, so a typo never passes as a setting that does
   nothing. Tests call `config.LoadFrom` or `config.Parse`, never `Load`, which reads the real directories.
 - **The XDG directories come from `internal/xdg`**, `~/.config` and `~/.local/state` by default, also on macOS, so
@@ -138,7 +140,7 @@ specs-agentic-mode/
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
     ├── helper/      # the root helper (helper.sh, embedded), its sudoers rule and install scripts
     ├── launchd/     # the watcher's launchd agent
-    ├── mac/         # reads the live state: pmset, ioreg and launchctl, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl and the network adapters, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
     ├── state/       # the state directory: the base and the active profile

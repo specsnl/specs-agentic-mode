@@ -199,6 +199,7 @@ func newRootCmd(d deps) *cobra.Command {
 	cmd.AddCommand(
 		newBaseCmd(d),
 		newCompletionCmd(),
+		newConfigCmd(d),
 		newInstallCmd(d),
 		newProfilesCmd(d),
 		newStatusCmd(d),

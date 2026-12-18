@@ -39,6 +39,17 @@ Run it as your own user; `sudo` asks for your password once. It:
 has to be the Mac's own settings, so set them back first. It never overwrites a saved base; run it again after an
 upgrade to update the helper, and `sam status` tells you when that's needed.
 
+## Write the config: `sam config init`
+
+```sh
+sam config init
+```
+
+Run it with the network cable plugged in. It writes `~/.config/specs-agentic-mode/specs-agentic-mode.yml` with one
+setting: the cabled network adapter's address, which tells `server` the Mac was taken along when the adapter is gone.
+Every other setting keeps its default. `sam config init --full` writes them all, with what each one does; see
+[Configuration]({{< ref "configuration.md" >}}).
+
 ## Switch
 
 ```sh

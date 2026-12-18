@@ -44,33 +44,33 @@ var LidCloseds = []LidClosed{LidClosedBase, LidClosedAwake, LidClosedAwakeOnPowe
 // Profile is one profile of the config. A setting it leaves out comes from the
 // base.
 type Profile struct {
-	Description string `yaml:"description" json:"description,omitempty"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 
 	IdleSleep           IdleSleep    `yaml:"idle_sleep" json:"idle_sleep"`
 	LidClosed           LidClosed    `yaml:"lid_closed" json:"lid_closed"`
-	DisplaySleepMinutes DisplaySleep `yaml:"display_sleep_minutes" json:"display_sleep_minutes"`
-	SSH                 *bool        `yaml:"ssh" json:"ssh,omitempty"`
-	Claude              Claude       `yaml:"claude" json:"claude"`
+	DisplaySleepMinutes DisplaySleep `yaml:"display_sleep_minutes,omitempty" json:"display_sleep_minutes"`
+	SSH                 *bool        `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+	Claude              Claude       `yaml:"claude,omitempty" json:"claude"`
 
 	// The automatic switches; nil is off.
-	Away       *Away       `yaml:"away" json:"away,omitempty"`
-	PowerCut   *PowerCut   `yaml:"power_cut" json:"power_cut,omitempty"`
-	LowBattery *LowBattery `yaml:"low_battery" json:"low_battery,omitempty"`
+	Away       *Away       `yaml:"away,omitempty" json:"away,omitempty"`
+	PowerCut   *PowerCut   `yaml:"power_cut,omitempty" json:"power_cut,omitempty"`
+	LowBattery *LowBattery `yaml:"low_battery,omitempty" json:"low_battery,omitempty"`
 }
 
 // DisplaySleep is the display sleep in minutes per power source; nil is the
 // base, 0 is never.
 type DisplaySleep struct {
-	Power   *int `yaml:"power" json:"power,omitempty"`
-	Battery *int `yaml:"battery" json:"battery,omitempty"`
+	Power   *int `yaml:"power,omitempty" json:"power,omitempty"`
+	Battery *int `yaml:"battery,omitempty" json:"battery,omitempty"`
 }
 
 // Claude is the Claude Code plugins a profile turns off or on. A plugin id is
 // name@marketplace, or a bare name for the plugin of that name in every
 // marketplace.
 type Claude struct {
-	DisablePlugins []string `yaml:"disable_plugins" json:"disable_plugins,omitempty"`
-	EnablePlugins  []string `yaml:"enable_plugins" json:"enable_plugins,omitempty"`
+	DisablePlugins []string `yaml:"disable_plugins,omitempty" json:"disable_plugins,omitempty"`
+	EnablePlugins  []string `yaml:"enable_plugins,omitempty" json:"enable_plugins,omitempty"`
 }
 
 // Away switches when the Mac is on battery and its cabled network adapter is
