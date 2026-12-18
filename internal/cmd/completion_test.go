@@ -90,4 +90,12 @@ func TestAliases_MatchTheCask(t *testing.T) {
 	if !strings.Contains(string(data), "args: [completion]") {
 		t.Error(".goreleaser.yml doesn't generate the completions")
 	}
+
+	// fish loads a completion by command name: every alias needs its own file.
+	for _, alias := range Aliases {
+		want := `generate_completions_from_executable "specs-agentic-mode", "completion", base_name: "` + alias + `", shells: [:fish]`
+		if !strings.Contains(string(data), want) {
+			t.Errorf(".goreleaser.yml doesn't generate %s.fish: no %s", alias, want)
+		}
+	}
 }

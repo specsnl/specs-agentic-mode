@@ -25,7 +25,10 @@ The Homebrew cask installs the scripts. Without it:
 
   bash: source <(specs-agentic-mode completion bash)
   zsh:  specs-agentic-mode completion zsh > "${fpath[1]}/_specs-agentic-mode"
-  fish: specs-agentic-mode completion fish > ~/.config/fish/completions/specs-agentic-mode.fish`,
+  fish: specs-agentic-mode completion fish > ~/.config/fish/completions/specs-agentic-mode.fish
+        specs-agentic-mode completion fish > ~/.config/fish/completions/sam.fish
+
+fish loads a completion by command name, so it needs the script under both names.`,
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"bash", "zsh", "fish"},
 		RunE: func(cmd *cobra.Command, args []string) error {

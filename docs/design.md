@@ -156,7 +156,8 @@ switches. Herdr's palette entries are static in `mod.json`, so the mod rewrites 
 ## The alias
 
 The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both
-names in the bash, zsh and fish scripts.
+names in the bash, zsh and fish scripts. bash and zsh load the one script for both names; fish loads a completion by
+command name, so the cask generates the fish script a second time as `sam.fish`.
 
 ## Decisions
 
