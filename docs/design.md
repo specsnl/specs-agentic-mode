@@ -159,6 +159,10 @@ The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The
 names in the bash, zsh and fish scripts. bash and zsh load the one script for both names; fish loads a completion by
 command name, so the cask generates the fish script a second time as `sam.fish`.
 
+Homebrew quarantines what a cask downloads, and runs the binary to write the completions before any postflight. The
+release binaries are unsigned, so Gatekeeper would kill it there: the cask removes the quarantine in a preflight, which
+runs right after the archive is unpacked.
+
 ## Decisions
 
 | Decision                                                    | Why                                                                                    |
