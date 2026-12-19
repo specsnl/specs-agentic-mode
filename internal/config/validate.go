@@ -118,15 +118,18 @@ func (c Config) validatePlugins(p *Profile, at func(string) string, fail func(st
 
 func (c Config) validateSwitches(name string, p *Profile, at func(string) string, fail func(string, ...any)) {
 	switchTo := func(key, target string) {
-		switch target {
-		case "":
-			fail("%s: missing", at(key))
-		case name:
-			fail("%s: %q is this profile", at(key), target)
-		default:
-			if _, ok := c.Profiles[target]; !ok {
-				fail("%s: %q is not a profile", at(key), target)
+		if target == "" {
+			if c.FallbackProfile == name {
+				fail("%s: missing, and fallback_profile, where a switch goes without one, is this profile", at(key))
 			}
+
+			return
+		}
+
+		if target == name {
+			fail("%s: %q is this profile", at(key), target)
+		} else if _, ok := c.Profiles[target]; !ok {
+			fail("%s: %q is not a profile", at(key), target)
 		}
 	}
 

@@ -31,8 +31,8 @@ passes as a setting that does nothing. Every command reads the file, so a mistak
 # keeps its default, so the file only needs what differs from it; `sam config
 # show` prints the result.
 
-# Where the automatic switches go unless they say otherwise, and the active
-# profile after `sam install`.
+# Where an automatic switch without a switch_to goes, and the active profile
+# after `sam install`.
 fallback_profile: laptop
 
 # How often the watcher checks the Mac, besides on every power source change:
@@ -72,6 +72,7 @@ profiles:
     away:
       # The cabled adapter's MAC address; empty turns away off.
       adapter_mac: ""
+      # Another profile; left out, fallback_profile.
       switch_to: laptop
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
@@ -86,7 +87,8 @@ profiles:
     idle_sleep: never
     lid_closed: awake_on_power
     ssh: true
-    # On battery, below min_battery_percent (1 to 99): switch to switch_to.
+    # On battery, below min_battery_percent (1 to 99): switch to switch_to,
+    # another profile; left out, fallback_profile.
     low_battery:
       min_battery_percent: 20
       switch_to: laptop
@@ -97,12 +99,12 @@ profiles:
 
 ## Keys
 
-| Key                      | Values                                                                                                | Default                                                                                                 |
-|--------------------------|-------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| `fallback_profile`       | a profile name                                                                                        | `laptop`: the active profile after `install`, and where automatic switches go unless they say otherwise |
-| `watch.interval_seconds` | 5 to 600: seconds between the watcher's checks, besides one on every power source change              | `30`                                                                                                    |
-| `watch.away_checks`      | 1 to 10: checks in a row that must find the Mac on battery without its adapter before `away` switches | `2`                                                                                                     |
-| `profiles`               | profile names, each with the keys below                                                               | `server`, `hybrid` and `laptop`                                                                         |
+| Key                      | Values                                                                                                | Default                                                                                                |
+|--------------------------|-------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `fallback_profile`       | a profile name                                                                                        | `laptop`: the active profile after `install`, and where an automatic switch without a `switch_to` goes |
+| `watch.interval_seconds` | 5 to 600: seconds between the watcher's checks, besides one on every power source change              | `30`                                                                                                   |
+| `watch.away_checks`      | 1 to 10: checks in a row that must find the Mac on battery without its adapter before `away` switches | `2`                                                                                                    |
+| `profiles`               | profile names, each with the keys below                                                               | `server`, `hybrid` and `laptop`                                                                        |
 
 Per profile; every key is optional, and a key left out is the base:
 
@@ -116,12 +118,12 @@ Per profile; every key is optional, and a key left out is the base:
 | `claude.disable_plugins`          | plugin ids to turn off                                                      | none                        |
 | `claude.enable_plugins`           | plugin ids to turn on                                                       | none                        |
 | `away.adapter_mac`                | the cabled network adapter's MAC address, `aa:bb:cc:dd:ee:ff`; empty is off | empty                       |
-| `away.switch_to`                  | a profile name                                                              | required with `away`        |
+| `away.switch_to`                  | another profile                                                             | `fallback_profile`          |
 | `power_cut.max_minutes`           | 1 to 10080                                                                  | required with `power_cut`   |
 | `power_cut.min_battery_percent`   | 1 to 99                                                                     | required with `power_cut`   |
 | `power_cut.wake_every_minutes`    | 1 to 1440                                                                   | required with `power_cut`   |
 | `low_battery.min_battery_percent` | 1 to 99                                                                     | required with `low_battery` |
-| `low_battery.switch_to`           | a profile name                                                              | required with `low_battery` |
+| `low_battery.switch_to`           | another profile                                                             | `fallback_profile`          |
 
 ### `idle_sleep`
 
@@ -145,10 +147,12 @@ installed from. See [Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
 
 `away`, `power_cut` and `low_battery` are read by the watcher; see
 [Automatic switches]({{< ref "automatic-switches.md" >}}). Missing is off, and
-`null` turns off a default one. A `switch_to` must name another profile.
+`null` turns off a default one. A `switch_to` must name another profile; left out, the switch goes to
+`fallback_profile`, which then mustn't be the profile itself. The defaults name `laptop` themselves, so changing
+`fallback_profile` doesn't move them.
 
 ## Validation
 
 Besides unknown keys, sam rejects a profile name that isn't lowercase letters, digits and dashes starting with a
-letter, a `fallback_profile` or `switch_to` that isn't a profile, a plugin id in both lists, an invalid MAC address,
+letter, a `fallback_profile` or `switch_to` that isn't a profile, a switch that would go to its own profile, a plugin id in both lists, an invalid MAC address,
 and minutes, seconds, check counts or percentages out of range. It reports every problem at once.

@@ -14,7 +14,8 @@ acts on the active profile:
 | `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                             |
 | `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                        |
 
-What it does goes to `~/Library/Logs/specs-agentic-mode/watch.log`.
+A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. What it does goes to
+`~/Library/Logs/specs-agentic-mode/watch.log`.
 
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
 restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often. With

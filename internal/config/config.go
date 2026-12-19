@@ -46,8 +46,8 @@ var (
 
 // Config is a decoded config file, merged with the defaults.
 type Config struct {
-	// FallbackProfile is where automatic switches go unless a trigger says
-	// otherwise, and the active profile after install.
+	// FallbackProfile is where an automatic switch without a switch_to goes,
+	// and the active profile after install.
 	FallbackProfile string `yaml:"fallback_profile" json:"fallback_profile"`
 
 	Watch Watch `yaml:"watch" json:"watch"`
@@ -198,7 +198,28 @@ func Parse(data []byte) (Config, error) {
 		p.normalize()
 	}
 
-	return cfg, cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		return cfg, err
+	}
+
+	cfg.fillInSwitchTo()
+
+	return cfg, nil
+}
+
+// fillInSwitchTo sends every automatic switch without a switch_to to
+// fallback_profile, so the watcher, status and config show all see where it
+// goes.
+func (c Config) fillInSwitchTo() {
+	for _, p := range c.Profiles {
+		if p.Away != nil && p.Away.SwitchTo == "" {
+			p.Away.SwitchTo = c.FallbackProfile
+		}
+
+		if p.LowBattery != nil && p.LowBattery.SwitchTo == "" {
+			p.LowBattery.SwitchTo = c.FallbackProfile
+		}
+	}
 }
 
 func decodeStrict(data []byte, v any) error {

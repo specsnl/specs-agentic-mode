@@ -2,8 +2,8 @@
 # keeps its default, so the file only needs what differs from it; `sam config
 # show` prints the result.
 
-# Where the automatic switches go unless they say otherwise, and the active
-# profile after `sam install`.
+# Where an automatic switch without a switch_to goes, and the active profile
+# after `sam install`.
 fallback_profile: laptop
 
 # How often the watcher checks the Mac, besides on every power source change:
@@ -43,6 +43,7 @@ profiles:
     away:
       # The cabled adapter's MAC address; empty turns away off.
       adapter_mac: ""
+      # Another profile; left out, fallback_profile.
       switch_to: laptop
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
@@ -57,7 +58,8 @@ profiles:
     idle_sleep: never
     lid_closed: awake_on_power
     ssh: true
-    # On battery, below min_battery_percent (1 to 99): switch to switch_to.
+    # On battery, below min_battery_percent (1 to 99): switch to switch_to,
+    # another profile; left out, fallback_profile.
     low_battery:
       min_battery_percent: 20
       switch_to: laptop

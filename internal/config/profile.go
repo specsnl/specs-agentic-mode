@@ -78,7 +78,9 @@ type Claude struct {
 type Away struct {
 	// AdapterMAC is the cabled adapter's MAC address; empty is off.
 	AdapterMAC string `yaml:"adapter_mac" json:"adapter_mac"`
-	SwitchTo   string `yaml:"switch_to" json:"switch_to"`
+
+	// SwitchTo is the profile to switch to; empty is fallback_profile.
+	SwitchTo string `yaml:"switch_to" json:"switch_to"`
 }
 
 // PowerCut keeps the Mac running on battery while the adapter is still there,
@@ -91,8 +93,10 @@ type PowerCut struct {
 
 // LowBattery switches when the battery runs low.
 type LowBattery struct {
-	MinBatteryPercent int    `yaml:"min_battery_percent" json:"min_battery_percent"`
-	SwitchTo          string `yaml:"switch_to" json:"switch_to"`
+	MinBatteryPercent int `yaml:"min_battery_percent" json:"min_battery_percent"`
+
+	// SwitchTo is the profile to switch to; empty is fallback_profile.
+	SwitchTo string `yaml:"switch_to" json:"switch_to"`
 }
 
 // Settings is the part of a profile that `use` applies: what its Hash covers.
