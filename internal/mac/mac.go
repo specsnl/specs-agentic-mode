@@ -325,12 +325,26 @@ func ParseEther(out []byte) []string {
 
 // ReadAdapters returns the MAC addresses of the network interfaces there are.
 func (r Reader) ReadAdapters(ctx context.Context) ([]string, error) {
-	out, err := r.Runner.Output(ctx, infra.Command{Name: Ifconfig})
+	out, err := r.ifconfig(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the network interfaces: %w", err)
+		return nil, err
 	}
 
 	return ParseEther(out), nil
+}
+
+// ifconfig runs ifconfig and keeps its stderr out of sight: it warns about
+// interfaces it can't query, "Device not configured", and still succeeds. The
+// warnings only show in the error when it fails.
+func (r Reader) ifconfig(ctx context.Context) ([]byte, error) {
+	var stderr bytes.Buffer
+
+	out, err := r.Runner.Output(ctx, infra.Command{Name: Ifconfig, Stderr: &stderr})
+	if err != nil {
+		return nil, fmt.Errorf("read the network interfaces: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	return out, nil
 }
 
 // Networksetup is networksetup, by absolute path.
@@ -448,9 +462,9 @@ func (r Reader) ReadCabled(ctx context.Context) ([]Adapter, error) {
 		return nil, fmt.Errorf("list the hardware ports: %w", err)
 	}
 
-	ifconfig, err := r.Runner.Output(ctx, infra.Command{Name: Ifconfig})
+	ifconfig, err := r.ifconfig(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the network interfaces: %w", err)
+		return nil, err
 	}
 
 	return Cabled(ParseHardwarePorts(ports), ParseLinks(ifconfig)), nil
