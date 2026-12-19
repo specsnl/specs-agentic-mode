@@ -469,3 +469,124 @@ func (r Reader) ReadCabled(ctx context.Context) ([]Adapter, error) {
 
 	return Cabled(ParseHardwarePorts(ports), ParseLinks(ifconfig)), nil
 }
+
+// Scutil reads the network state from configd, by absolute path.
+const Scutil = "/usr/sbin/scutil"
+
+// Gateway is the router of a network the Mac is on: its IP address, the
+// interface it's reached through, and its MAC address, which tells one network
+// from another. macOS keeps the Wi-Fi name, and the ARP and routing tables'
+// MAC addresses, from a program without Local Network permission; configd's
+// network signature it doesn't.
+type Gateway struct {
+	IP     string `json:"ip"`
+	Device string `json:"device"`
+	MAC    string `json:"mac"`
+}
+
+// serviceKeys is scutil's command for the IPv4 state of every network service.
+const serviceKeys = "list State:/Network/Service/[^/]+/IPv4\n"
+
+var serviceKey = regexp.MustCompile(`(?m)= (State:/Network/Service/[^/\s]+/IPv4)$`)
+
+// ParseServiceKeys returns the keys in the output of scutil's list.
+func ParseServiceKeys(out []byte) []string {
+	var keys []string
+
+	for _, m := range serviceKey.FindAllSubmatch(out, -1) {
+		keys = append(keys, string(m[1]))
+	}
+
+	return keys
+}
+
+var routerMAC = regexp.MustCompile(`IPv4\.RouterHardwareAddress=([0-9a-fA-F:]+)`)
+
+// ParseServiceIPv4 returns the routers in the output of scutil's show for
+// services' IPv4 state: one per service with a router's hardware address in
+// its network signature. A VPN's service has none and is left out.
+func ParseServiceIPv4(out []byte) []Gateway {
+	var (
+		gateways []Gateway
+		g        Gateway
+	)
+
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\n")
+
+		switch {
+		case line == "<dictionary> {":
+			g = Gateway{}
+		case line == "}":
+			if g.MAC != "" {
+				gateways = append(gateways, g)
+			}
+		case strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   "):
+			key, value, _ := strings.Cut(strings.TrimSpace(line), " : ")
+
+			switch key {
+			case "InterfaceName":
+				g.Device = value
+			case "Router":
+				g.IP = value
+			case "NetworkSignature":
+				if m := routerMAC.FindStringSubmatch(value); m != nil {
+					g.MAC = normalizeMAC(m[1])
+				}
+			}
+		}
+	}
+
+	return gateways
+}
+
+// normalizeMAC writes a MAC address in the two-digit lowercase form; macOS
+// leaves out leading zeros.
+func normalizeMAC(s string) string {
+	parts := strings.Split(strings.ToLower(s), ":")
+	for i, p := range parts {
+		if len(p) == 1 {
+			parts[i] = "0" + p
+		}
+	}
+
+	return strings.Join(parts, ":")
+}
+
+// ReadGateways returns the routers of the networks the Mac is on.
+func (r Reader) ReadGateways(ctx context.Context) ([]Gateway, error) {
+	list, err := r.Runner.Output(ctx, infra.Command{Name: Scutil, Stdin: strings.NewReader(serviceKeys)})
+	if err != nil {
+		return nil, fmt.Errorf("list the network services: %w", err)
+	}
+
+	keys := ParseServiceKeys(list)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	var show strings.Builder
+	for _, key := range keys {
+		fmt.Fprintf(&show, "show %s\n", key)
+	}
+
+	out, err := r.Runner.Output(ctx, infra.Command{Name: Scutil, Stdin: strings.NewReader(show.String())})
+	if err != nil {
+		return nil, fmt.Errorf("read the network services: %w", err)
+	}
+
+	return ParseServiceIPv4(out), nil
+}
+
+// GatewayMACs returns the gateways' MAC addresses, each once.
+func GatewayMACs(gateways []Gateway) []string {
+	var macs []string
+
+	for _, g := range gateways {
+		if !slices.Contains(macs, g.MAC) {
+			macs = append(macs, g.MAC)
+		}
+	}
+
+	return macs
+}

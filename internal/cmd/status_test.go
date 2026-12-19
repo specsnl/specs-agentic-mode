@@ -177,3 +177,30 @@ func TestStatus_SwitchToTheFallback(t *testing.T) {
 		t.Errorf("config show doesn't show the fallback:\n%s", shown)
 	}
 }
+
+// status shows the router the Mac is on, and the active profile's networks.
+func TestStatus_Network(t *testing.T) {
+	h := newHarness(t)
+	h.writeConfig("profiles:\n  laptop:\n    network:\n" +
+		"      - { gateway_mac: \"00:00:5E:00:53:01\", switch_to: hybrid }\n" +
+		"      - { gateway_mac: \"00:00:5e:00:53:02\", switch_to: server }\n")
+	h.installed("laptop")
+	h.mac.Gateways = []mac.Gateway{
+		{IP: "192.0.2.1", Device: "en13", MAC: "00:00:5e:00:53:01"},
+		{IP: "192.0.2.1", Device: "en0", MAC: "00:00:5e:00:53:01"},
+	}
+
+	stdout, _, err := h.run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		"Network:         router 00:00:5e:00:53:01 (en13, en0)\n",
+		"  network:      to hybrid on joining 00:00:5e:00:53:01\n                to server on joining 00:00:5e:00:53:02\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("status has no %q:\n%s", want, stdout)
+		}
+	}
+}

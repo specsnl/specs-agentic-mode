@@ -57,9 +57,15 @@ takes. An existing file is left alone; --force overwrites it.`,
 
 			adapter, notes := pickAdapter(adapters)
 
-			data := config.Minimal(adapter, notes)
+			// Without the router, the file only lacks the network example.
+			gateway := ""
+			if gateways, err := (mac.Reader{Runner: d.runnerFor(cmd)}).ReadGateways(cmd.Context()); err == nil && len(gateways) > 0 {
+				gateway = gateways[0].MAC
+			}
+
+			data := config.Minimal(adapter, notes, gateway)
 			if full, _ := cmd.Flags().GetBool(flagFull); full {
-				data = config.Annotated(adapter, notes)
+				data = config.Annotated(adapter, notes, gateway)
 			}
 
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -76,6 +82,10 @@ takes. An existing file is left alone; --force overwrites it.`,
 				fmt.Fprintf(stderr, "server's away.adapter_mac is %s: %s.\n", adapter, notes[0])
 			} else {
 				fmt.Fprintln(stderr, "server's away.adapter_mac is empty, so away is off; the file says why.")
+			}
+
+			if gateway != "" {
+				fmt.Fprintf(stderr, "The network the Mac is on has router %s; the file shows how to switch on it.\n", gateway)
 			}
 
 			return nil

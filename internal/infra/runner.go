@@ -28,6 +28,10 @@ type Command struct {
 	// Stderr, when set, takes the program's stderr instead of the runner's: for
 	// a program whose stderr is an answer or noise, not something to show.
 	Stderr io.Writer
+
+	// Stdin, when set, is what Output feeds the program: for one that reads
+	// its commands, like scutil.
+	Stdin io.Reader
 }
 
 func (c Command) String() string {
@@ -61,9 +65,10 @@ type ExecRunner struct {
 	Grace time.Duration
 }
 
-// Output runs c without stdin and returns its stdout.
+// Output runs c with c.Stdin, or none, and returns its stdout.
 func (r ExecRunner) Output(ctx context.Context, c Command) ([]byte, error) {
 	cmd := r.command(ctx, c)
+	cmd.Stdin = c.Stdin
 	cmd.Stderr = r.stderr(c)
 
 	out, err := cmd.Output()

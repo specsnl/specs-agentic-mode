@@ -163,4 +163,20 @@ func (c Config) validateSwitches(name string, p *Profile, at func(string) string
 		percent("low_battery.min_battery_percent", lb.MinBatteryPercent)
 		switchTo("low_battery.switch_to", lb.SwitchTo)
 	}
+
+	seen := map[string]int{}
+
+	for i, n := range p.Network {
+		key := fmt.Sprintf("network[%d]", i)
+
+		if !macAddress.MatchString(n.GatewayMAC) {
+			fail("%s: %q is not a MAC address like 00:11:22:33:44:55", at(key+".gateway_mac"), n.GatewayMAC)
+		} else if j, ok := seen[n.GatewayMAC]; ok {
+			fail("%s: %s is also network[%d]", at(key+".gateway_mac"), n.GatewayMAC, j)
+		} else {
+			seen[n.GatewayMAC] = i
+		}
+
+		switchTo(key+".switch_to", n.SwitchTo)
+	}
 }

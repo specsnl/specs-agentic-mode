@@ -4,6 +4,7 @@ package mactest
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,10 @@ type Mac struct {
 	// Ports are the hardware ports networksetup lists and ifconfig shows, with
 	// a link when Active; set it before the run.
 	Ports []mac.Adapter
+
+	// Gateways are the routers of the networks the Mac is on, which netstat
+	// and arp show.
+	Gateways []mac.Gateway
 }
 
 // New returns a fake laptop on power with the lid open, SSH off, and macOS's
@@ -93,6 +98,8 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		return hardwarePorts(m.Ports), nil
 	case mac.Ifconfig:
 		return ifconfig(m.Ports), nil
+	case mac.Scutil:
+		return scutil(c.Command.Stdin, m.Gateways)
 	case mac.Launchctl + " print " + mac.SSHService:
 		if !st.Settings.SSH {
 			return nil, infratest.ExitError{Code: 113}
@@ -253,4 +260,28 @@ func ifconfig(ports []mac.Adapter) []byte {
 	}
 
 	return []byte(b.String())
+}
+
+// scutil answers list with a service per gateway, and show with each one's
+// IPv4 state.
+func scutil(stdin io.Reader, gateways []mac.Gateway) ([]byte, error) {
+	script, err := io.ReadAll(stdin)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []byte
+
+	for i, g := range gateways {
+		key := fmt.Sprintf("State:/Network/Service/00000000-0000-0000-0000-%012d/IPv4", i+1)
+
+		if strings.HasPrefix(string(script), "list ") {
+			out = fmt.Appendf(out, "  subKey [%d] = %s\n", i, key)
+		} else if strings.Contains(string(script), "show "+key) {
+			out = fmt.Appendf(out, "<dictionary> {\n  InterfaceName : %s\n  NetworkSignature : IPv4.Router=%s;IPv4.RouterHardwareAddress=%s\n  Router : %s\n}\n",
+				g.Device, g.IP, g.MAC, g.IP)
+		}
+	}
+
+	return out, nil
 }

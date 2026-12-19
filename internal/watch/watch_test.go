@@ -29,6 +29,7 @@ type env struct {
 	back     *state.SwitchBack
 	live     mac.State
 	adapters []string
+	gateways []string
 
 	// calls holds every helper call, switch and notification, in order.
 	calls []string
@@ -67,6 +68,8 @@ func (e *env) Load(context.Context) (watch.Snapshot, error) {
 }
 
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
+
+func (e *env) Gateways(context.Context) ([]string, error) { return e.gateways, nil }
 
 func (e *env) Switch(_ context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
 	call := "switch " + name
@@ -486,6 +489,94 @@ func TestSwitchBack_Off(t *testing.T) {
 	)
 
 	e.live.Supply.Source = mac.Power
+
+	check(t, w, e)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+}
+
+const (
+	home   = "00:00:5e:00:53:a1"
+	office = "00:00:5e:00:53:a2"
+	studio = "00:00:5e:00:53:a3"
+
+	laptopNetworks = "profiles:\n  laptop:\n    network:\n" +
+		"      - { gateway_mac: \"" + office + "\", switch_to: hybrid }\n" +
+		"      - { gateway_mac: \"" + studio + "\", switch_to: hybrid }\n" +
+		"      - { gateway_mac: \"" + home + "\", switch_to: server }\n"
+)
+
+// Arriving at the office: the Mac leaves home's network and joins the office's.
+func TestNetwork_Joined(t *testing.T) {
+	e := newEnv(t, laptopNetworks, "laptop")
+	e.gateways = nil
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.gateways = []string{office}
+
+	check(t, w, e,
+		"switch hybrid",
+		"notify Switched to hybrid: joined the network of router "+office+".",
+	)
+}
+
+// Every listed network switches to its own profile, also several to one.
+func TestNetwork_Several(t *testing.T) {
+	for _, tt := range []struct{ gateway, want string }{{office, "hybrid"}, {studio, "hybrid"}, {home, "server"}} {
+		t.Run(tt.gateway, func(t *testing.T) {
+			e := newEnv(t, laptopNetworks, "laptop")
+			w, _, _ := newWatcher(e)
+
+			check(t, w, e)
+
+			e.gateways = []string{tt.gateway}
+
+			if err := w.Check(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if e.active != tt.want {
+				t.Errorf("active = %s, want %s", e.active, tt.want)
+			}
+		})
+	}
+}
+
+// The first check only notes the networks: a restart at the office, or a use
+// by hand there, sticks. Leaving and joining again switches.
+func TestNetwork_OnlyOnJoining(t *testing.T) {
+	e := newEnv(t, laptopNetworks, "laptop")
+	e.gateways = []string{office}
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+	check(t, w, e)
+
+	e.gateways = nil
+
+	check(t, w, e)
+
+	e.gateways = []string{office}
+
+	check(t, w, e,
+		"switch hybrid",
+		"notify Switched to hybrid: joined the network of router "+office+".",
+	)
+}
+
+// An unknown network, or none, does nothing; nor does a profile without
+// networks read them.
+func TestNetwork_Unknown(t *testing.T) {
+	e := newEnv(t, laptopNetworks, "laptop")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.gateways = []string{"00:00:5e:00:53:ff"}
 
 	check(t, w, e)
 

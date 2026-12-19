@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,6 +37,7 @@ func (h *harness) readConfig() string {
 func TestConfigInit(t *testing.T) {
 	h := newHarness(t)
 	h.mac.Ports = []mac.Adapter{wifi, usbLAN, tenG}
+	h.mac.Gateways = []mac.Gateway{{IP: "192.0.2.1", Device: "en13", MAC: "00:00:5e:00:53:01"}}
 
 	stdout, stderr, err := h.run("config", "init")
 	if err != nil {
@@ -46,7 +48,8 @@ func TestConfigInit(t *testing.T) {
 		t.Errorf("stdout = %q, want nothing", stdout)
 	}
 
-	want := "Wrote " + h.configFile() + ".\nserver's away.adapter_mac is 00:00:5e:00:53:13: USB 10/100/1G/2.5G/5G/10G LAN (en13).\n"
+	want := "Wrote " + h.configFile() + ".\nserver's away.adapter_mac is 00:00:5e:00:53:13: USB 10/100/1G/2.5G/5G/10G LAN (en13).\n" +
+		"The network the Mac is on has router 00:00:5e:00:53:01; the file shows how to switch on it.\n"
 	if stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
@@ -54,7 +57,7 @@ func TestConfigInit(t *testing.T) {
 	assertGolden(t, "config-init", h.readConfig())
 
 	for _, c := range h.runner.Calls() {
-		if c.Command.Name != mac.Networksetup && c.Command.Name != mac.Ifconfig {
+		if !slices.Contains([]string{mac.Networksetup, mac.Ifconfig, mac.Scutil}, c.Command.Name) {
 			t.Errorf("config init ran %s", c.Command)
 		}
 	}
@@ -114,7 +117,7 @@ func TestConfigInit_Full(t *testing.T) {
 	}
 
 	got := h.readConfig()
-	if want := string(config.Annotated(tenG.MAC, []string{"USB 10/100/1G/2.5G/5G/10G LAN (en13)"})); got != want {
+	if want := string(config.Annotated(tenG.MAC, []string{"USB 10/100/1G/2.5G/5G/10G LAN (en13)"}, "")); got != want {
 		t.Errorf("config =\n%s\nwant\n%s", got, want)
 	}
 }

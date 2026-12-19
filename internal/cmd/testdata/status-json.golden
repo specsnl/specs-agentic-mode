@@ -33,6 +33,7 @@
     "disablesleep": true,
     "ssh": false
   },
+  "gateways": [],
   "claude_plugins": null,
   "base": {
     "power": {
@@ -66,6 +67,7 @@
       "min_battery_percent": 20,
       "switch_to": "laptop"
     },
+    "network": null,
     "switch_back": null
   },
   "differences": [

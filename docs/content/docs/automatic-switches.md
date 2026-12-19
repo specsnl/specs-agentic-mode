@@ -12,6 +12,7 @@ acts on the active profile:
 | `away`                       | on battery, and no interface has `adapter_mac`, `watch.away_checks` times in a row (2 by default) | switches to `switch_to`                                                                             |
 | `power_cut`                  | on battery, and the adapter is still there                                                        | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps and wakes up now and then |
 | `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                             |
+| `network`                    | the Mac joins a network in the list, told by its router's MAC address                             | switches to that network's `switch_to`                                                              |
 | `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                        |
 
 A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. What it does goes to
@@ -66,6 +67,30 @@ profiles:
 Power alone doesn't count after `away`: a Mac charging at the office is still away from home. A `sam use` by hand
 drops the switch back, so the watcher never undoes a profile you chose. `sam status` shows a pending one, and it
 survives a restart of the watcher.
+
+## Networks
+
+macOS keeps the Wi-Fi name from programs without Location Services permission, so a network is told by its router:
+the MAC address in the network signature macOS keeps for each network service, over Wi-Fi and over a cable alike.
+`sam status` shows it for the network the Mac is on, and `sam config init` puts it in the file it writes, commented
+out.
+
+```yaml
+profiles:
+  laptop:
+    network:
+      - gateway_mac: "00:00:5e:00:53:01"   # the office
+        switch_to: hybrid
+      - gateway_mac: "00:00:5e:00:53:02"   # the other office
+        switch_to: hybrid
+      - gateway_mac: "00:00:5e:00:53:03"   # home
+        switch_to: server
+```
+
+The watcher switches when the Mac joins a listed network: its router wasn't there at the previous check and is now.
+So a `sam use` by hand while on that network sticks, and leaving and joining again switches again. Its first check
+only notes the networks, so a restart of the watcher, or a login, doesn't switch. A VPN's service has no router
+hardware address and is left out; the network's own service stays next to it, so its router still counts.
 
 ## Power cuts
 

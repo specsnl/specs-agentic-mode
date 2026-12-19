@@ -219,6 +219,12 @@ func (c Config) fillInSwitchTo() {
 		if p.LowBattery != nil && p.LowBattery.SwitchTo == "" {
 			p.LowBattery.SwitchTo = c.FallbackProfile
 		}
+
+		for i := range p.Network {
+			if p.Network[i].SwitchTo == "" {
+				p.Network[i].SwitchTo = c.FallbackProfile
+			}
+		}
 	}
 }
 

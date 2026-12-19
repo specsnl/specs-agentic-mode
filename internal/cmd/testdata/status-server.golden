@@ -1,6 +1,7 @@
 Profile:         server: At home on ethernet and power, reachable from anywhere
 Power source:    power, battery 80%
 Lid:             closed
+Network:         none
 SSH:             on
 Claude plugins:  your own settings
 Helper:          version 1

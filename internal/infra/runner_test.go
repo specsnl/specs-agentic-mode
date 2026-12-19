@@ -29,6 +29,20 @@ func TestExecRunner_Output(t *testing.T) {
 	}
 }
 
+// Output feeds Stdin to a program that reads its commands, and nothing else.
+func TestExecRunner_OutputStdin(t *testing.T) {
+	r := infra.ExecRunner{Stdin: strings.NewReader("the terminal's\n")}
+
+	out, err := r.Output(t.Context(), infra.Command{Name: "cat", Stdin: strings.NewReader("show this\n")})
+	if err != nil || string(out) != "show this\n" {
+		t.Errorf("Output = %q, %v; want the command's stdin", out, err)
+	}
+
+	if out, err := r.Output(t.Context(), infra.Command{Name: "cat"}); err != nil || len(out) != 0 {
+		t.Errorf("Output without Stdin = %q, %v; want nothing", out, err)
+	}
+}
+
 func TestExecRunner_OutputFails(t *testing.T) {
 	_, err := infra.ExecRunner{}.Output(t.Context(), infra.Command{Name: "sh", Args: []string{"-c", "exit 3"}})
 

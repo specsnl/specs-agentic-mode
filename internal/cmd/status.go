@@ -26,8 +26,8 @@ func newStatusCmd(d deps) *cobra.Command {
 		Use:   "status",
 		Short: "Show the active profile and where the live settings differ from it",
 		Long: `Show the active profile, the live power settings per power source, lid-closed
-sleep, SSH, the power source and battery, the root helper and the automatic
-switches, and where the live settings differ from what the active profile
+sleep, SSH, the power source and battery, the router of the network the Mac is
+on, the root helper and the automatic switches, and where the live settings differ from what the active profile
 expects.
 
 With --json the same goes to stdout as JSON, differences included.`,
@@ -42,6 +42,15 @@ With --json the same goes to stdout as JSON, differences included.`,
 			st, err := d.status(w)
 			if err != nil {
 				return err
+			}
+
+			st.Gateways, err = mac.Reader{Runner: d.runnerFor(cmd)}.ReadGateways(cmd.Context())
+			if err != nil {
+				st.Warnings = append(st.Warnings, err.Error())
+			}
+
+			if st.Gateways == nil {
+				st.Gateways = []mac.Gateway{}
 			}
 
 			if asJSON, _ := cmd.Flags().GetBool(flagJSON); asJSON {
@@ -81,6 +90,7 @@ type statusSwitches struct {
 	Away       *config.Away       `json:"away"`
 	PowerCut   *config.PowerCut   `json:"power_cut"`
 	LowBattery *config.LowBattery `json:"low_battery"`
+	Network    []config.Network   `json:"network"`
 
 	// SwitchBack is the automatic switch the watcher undoes once its reason is
 	// gone; nil without one.
@@ -96,6 +106,10 @@ type status struct {
 	Supply   mac.Supply   `json:"supply"`
 	Lid      mac.Lid      `json:"lid"`
 	Settings mac.Settings `json:"settings"`
+
+	// Gateways are the routers of the networks the Mac is on, which a
+	// profile's network switches on.
+	Gateways []mac.Gateway `json:"gateways"`
 
 	// ClaudePlugins is the Claude Code plugins the active profile turned off
 	// or on; null when it leaves them all to the user's own settings.
@@ -159,7 +173,10 @@ func (d deps) status(w *world) (status, error) {
 
 	if p := w.current; p != nil {
 		st.Profile.Description = p.Description
-		st.Switches = statusSwitches{Away: p.Away, PowerCut: p.PowerCut, LowBattery: p.LowBattery, SwitchBack: w.active.SwitchBack}
+		st.Switches = statusSwitches{
+			Away: p.Away, PowerCut: p.PowerCut, LowBattery: p.LowBattery, Network: p.Network,
+			SwitchBack: w.active.SwitchBack,
+		}
 
 		if p.Away != nil && p.Away.AdapterMAC == "" {
 			st.Warnings = append(st.Warnings, fmt.Sprintf(
@@ -198,6 +215,7 @@ func writeStatus(out io.Writer, st status) {
 
 	fmt.Fprintf(tw, "Power source:\t%s\n", supply(st.Supply))
 	fmt.Fprintf(tw, "Lid:\t%s\n", lid(st.Lid))
+	fmt.Fprintf(tw, "Network:\t%s\n", network(st.Gateways))
 	fmt.Fprintf(tw, "SSH:\t%s\n", profile.OnOff(st.Settings.SSH))
 	fmt.Fprintf(tw, "Claude plugins:\t%s\n", claudeLine(st.ClaudePlugins))
 	fmt.Fprintf(tw, "Helper:\t%s\n", helperLine(st.Helper))
@@ -214,6 +232,15 @@ func writeStatus(out io.Writer, st status) {
 	fmt.Fprintf(tw, "  away:\t%s\n", away(st.Switches.Away))
 	fmt.Fprintf(tw, "  power_cut:\t%s\n", powerCut(st.Switches.PowerCut))
 	fmt.Fprintf(tw, "  low_battery:\t%s\n", lowBattery(st.Switches.LowBattery))
+
+	for i, n := range st.Switches.Network {
+		label := ""
+		if i == 0 {
+			label = "  network:"
+		}
+
+		fmt.Fprintf(tw, "%s\tto %s on joining %s\n", label, n.SwitchTo, n.GatewayMAC)
+	}
 
 	if b := st.Switches.SwitchBack; b != nil {
 		fmt.Fprintf(tw, "  switch back:\t%s\n", pendingBack(b))
@@ -324,6 +351,30 @@ func away(a *config.Away) string {
 	default:
 		return fmt.Sprintf("to %s when on battery and %s is gone%s", a.SwitchTo, a.AdapterMAC, andBack(a.SwitchBack))
 	}
+}
+
+// network names the routers of the networks the Mac is on, with the
+// interfaces it reaches each through.
+func network(gateways []mac.Gateway) string {
+	if len(gateways) == 0 {
+		return "none"
+	}
+
+	var parts []string
+
+	for _, router := range mac.GatewayMACs(gateways) {
+		var devices []string
+
+		for _, g := range gateways {
+			if g.MAC == router {
+				devices = append(devices, g.Device)
+			}
+		}
+
+		parts = append(parts, fmt.Sprintf("router %s (%s)", router, strings.Join(devices, ", ")))
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 func andBack(on bool) string {
