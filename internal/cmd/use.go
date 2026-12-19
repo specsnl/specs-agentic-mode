@@ -70,7 +70,7 @@ a change made by hand.`,
 				}
 			}
 
-			steps, err := d.switchTo(cmd, w, name, p)
+			steps, err := d.switchTo(cmd, w, name, p, nil)
 			if err != nil {
 				return err
 			}
@@ -164,7 +164,9 @@ func idleSleeps(s mac.Settings, source mac.Source) bool {
 
 // switchTo applies the profile and makes it the active one, and returns the
 // helper calls it took.
-func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Profile) ([][]string, error) {
+// switchTo applies a profile and makes it the active one. back is the
+// watcher's switch to undo later; nil for a switch by hand.
+func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Profile, back *state.SwitchBack) ([][]string, error) {
 	if version, err := helper.InstalledVersion(d.helper()); err != nil {
 		return nil, err
 	} else if version == 0 {
@@ -194,7 +196,8 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 		since = w.active.Since
 	}
 
-	if err := w.store.SaveActive(state.Active{Profile: name, Hash: p.Hash(), Applied: p.Settings(), Since: since}); err != nil {
+	active := state.Active{Profile: name, Hash: p.Hash(), Applied: p.Settings(), Since: since, SwitchBack: back}
+	if err := w.store.SaveActive(active); err != nil {
 		return nil, err
 	}
 

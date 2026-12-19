@@ -45,6 +45,28 @@ for `hybrid` going to battery with the lid closed.
 An automatic switch doesn't wait for you to keep a change made by hand, the way `sam use` does: it switches like
 `sam use --force`.
 
+## Switching back
+
+An automatic switch only goes one way, unless it has `switch_back: true`. Then the watcher remembers, with the active
+profile in the state directory, where it switched from and why, and switches back once the reason is gone:
+
+| Switch        | Switches back when                                                               |
+|---------------|----------------------------------------------------------------------------------|
+| `away`        | the Mac is on power with `adapter_mac` again, `watch.away_checks` times in a row |
+| `low_battery` | the Mac is on power again, whatever the battery                                  |
+
+```yaml
+profiles:
+  server:
+    away:
+      adapter_mac: "00:00:5e:00:53:01"
+      switch_back: true
+```
+
+Power alone doesn't count after `away`: a Mac charging at the office is still away from home. A `sam use` by hand
+drops the switch back, so the watcher never undoes a profile you chose. `sam status` shows a pending one, and it
+survives a restart of the watcher.
+
 ## Power cuts
 
 A server should keep running through a short power cut, then save its battery, and be reachable again when the

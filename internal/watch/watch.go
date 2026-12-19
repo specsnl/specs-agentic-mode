@@ -41,8 +41,8 @@ type Env interface {
 	Adapters(ctx context.Context) ([]string, error)
 
 	// Switch applies a profile, as `sam use --force` does, and returns the
-	// settings the Mac now has.
-	Switch(ctx context.Context, name string) (mac.Settings, error)
+	// settings the Mac now has. back is the switch to undo later, or nil.
+	Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error)
 
 	// Helper runs the root helper.
 	Helper(ctx context.Context, args ...string) error
@@ -61,6 +61,10 @@ type Watcher struct {
 
 	lastSource mac.Source
 	awayStreak int
+
+	// backStreak counts the checks that found the Mac on power with its
+	// adapter, for switching back after away.
+	backStreak int
 
 	// interval is the config's watch.interval_seconds at the last check.
 	interval time.Duration
@@ -102,7 +106,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 
 	// Power came back during a power cut that already put the Mac to sleep.
 	if !onBattery && !w.cutSince.IsZero() {
-		return w.powerBack(ctx, snap.Active.Profile)
+		return w.powerBack(ctx, snap.Active)
 	}
 
 	if w.sleeping {
@@ -124,17 +128,32 @@ func (w *Watcher) Check(ctx context.Context) error {
 		return err
 	}
 
+	if back := snap.Active.SwitchBack; back != nil {
+		if w.reasonGone(snap.Config, back, onBattery, adapters) {
+			why := "back on power"
+			if back.Reason == state.ReasonAway {
+				why = "back on power with its adapter"
+			}
+
+			return w.switchTo(ctx, back.To, why, live, nil)
+		}
+	}
+
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
 		w.awayStreak++
 		if w.awayStreak >= snap.Config.Watch.AwayChecks {
-			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live)
+			back := switchBack(a.SwitchBack, snap.Active.Profile, state.ReasonAway)
+
+			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live, back)
 		}
 	} else {
 		w.awayStreak = 0
 	}
 
 	if lb := p.LowBattery; lb != nil && onBattery && below(live.Supply, lb.MinBatteryPercent) {
-		return w.switchTo(ctx, lb.SwitchTo, fmt.Sprintf("the battery is below %d%%", lb.MinBatteryPercent), live)
+		back := switchBack(lb.SwitchBack, snap.Active.Profile, state.ReasonLowBattery)
+
+		return w.switchTo(ctx, lb.SwitchTo, fmt.Sprintf("the battery is below %d%%", lb.MinBatteryPercent), live, back)
 	}
 
 	if pc := p.PowerCut; pc != nil && onBattery && adapterThere(p.Away, adapters) {
@@ -160,8 +179,44 @@ func (w *Watcher) Interval() time.Duration {
 	return w.interval
 }
 
+// reasonGone reports whether the reason for an automatic switch is gone: the
+// Mac is on power, and after away it has its adapter again, at
+// watch.away_checks checks in a row.
+func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBattery bool, adapters []string) bool {
+	if onBattery {
+		w.backStreak = 0
+
+		return false
+	}
+
+	if back.Reason != state.ReasonAway {
+		return true
+	}
+
+	from, ok := cfg.Profiles[back.To]
+	if !ok || from.Away == nil || !slices.Contains(adapters, from.Away.AdapterMAC) {
+		w.backStreak = 0
+
+		return false
+	}
+
+	w.backStreak++
+
+	return w.backStreak >= cfg.Watch.AwayChecks
+}
+
+// switchBack is the switch to undo later when switch_back is on; nil when off.
+func switchBack(on bool, from, reason string) *state.SwitchBack {
+	if !on {
+		return nil
+	}
+
+	return &state.SwitchBack{To: from, Reason: reason}
+}
+
 func (w *Watcher) reset() {
 	w.awayStreak = 0
+	w.backStreak = 0
 	w.cutSince = time.Time{}
 	w.sleeping = false
 }
@@ -192,11 +247,11 @@ func (w *Watcher) followPower(ctx context.Context, live mac.State) (bool, bool, 
 
 // switchTo switches profiles, tells the user, and sleeps the Mac when its lid
 // is closed and the new profile lets it sleep that way.
-func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State) error {
+func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State, back *state.SwitchBack) error {
 	w.reset()
 	w.logf("switching to %s: %s", name, why)
 
-	settings, err := w.Env.Switch(ctx, name)
+	settings, err := w.Env.Switch(ctx, name, back)
 	if err != nil {
 		return err
 	}
@@ -266,7 +321,8 @@ func (w *Watcher) sleepUntil(ctx context.Context, at time.Time) error {
 
 // powerBack ends a power cut: the pending wake-ups go, and the profile is
 // applied again, disablesleep included.
-func (w *Watcher) powerBack(ctx context.Context, name string) error {
+func (w *Watcher) powerBack(ctx context.Context, active *state.Active) error {
+	name := active.Profile
 	slept := w.sleeping
 	w.reset()
 
@@ -282,7 +338,7 @@ func (w *Watcher) powerBack(ctx context.Context, name string) error {
 		return err
 	}
 
-	if _, err := w.Env.Switch(ctx, name); err != nil {
+	if _, err := w.Env.Switch(ctx, name, active.SwitchBack); err != nil {
 		return err
 	}
 

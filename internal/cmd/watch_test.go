@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 // A power event makes the watcher check at once, and hybrid's disablesleep
@@ -99,5 +101,43 @@ func TestInstall_StartsTheWatcher(t *testing.T) {
 	}
 	if !slices.Equal(launchctl, want) {
 		t.Errorf("launchctl %q, want %q", launchctl, want)
+	}
+}
+
+// A switch by the watcher with switch_back on is saved with the active
+// profile, status shows it, and a use by hand drops it.
+func TestWatchEnv_SwitchBack(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+
+	d := h.deps()
+	root := newRootCmd(d)
+	root.SetContext(t.Context())
+
+	back := &state.SwitchBack{To: "server", Reason: state.ReasonAway}
+	if _, err := (watchEnv{d: d, cmd: root}).Switch(t.Context(), "laptop", back); err != nil {
+		t.Fatal(err)
+	}
+
+	active, ok, err := h.store().LoadActive()
+	if err != nil || !ok || active.Profile != "laptop" || !reflect.DeepEqual(active.SwitchBack, back) {
+		t.Fatalf("active = %+v, %v, %v", active, ok, err)
+	}
+
+	stdout, _, err := h.run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(stdout, "  switch back:  to server once on power with its adapter\n") {
+		t.Errorf("status doesn't show the switch back:\n%s", stdout)
+	}
+
+	if _, _, err := h.run("use", "hybrid"); err != nil {
+		t.Fatal(err)
+	}
+
+	if active, _, err := h.store().LoadActive(); err != nil || active.SwitchBack != nil {
+		t.Errorf("after use, active = %+v, %v", active, err)
 	}
 }

@@ -62,6 +62,23 @@ type Active struct {
 	Applied config.Settings `json:"applied"`
 
 	Since time.Time `json:"since"`
+
+	// SwitchBack is set when the watcher switched to this profile with
+	// switch_back on, to undo it once the reason is gone; a `use` drops it.
+	SwitchBack *SwitchBack `json:"switch_back,omitempty"`
+}
+
+// The automatic switches a SwitchBack undoes.
+const (
+	ReasonAway       = "away"
+	ReasonLowBattery = "low_battery"
+)
+
+// SwitchBack is an automatic switch to undo: back to To, once the reason for
+// switching is gone.
+type SwitchBack struct {
+	To     string `json:"to"`
+	Reason string `json:"reason"`
 }
 
 // Path is the path of a file in the state directory.

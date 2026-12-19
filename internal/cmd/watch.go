@@ -11,6 +11,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 	"github.com/specsnl/specs-agentic-mode/internal/watch"
 )
 
@@ -35,6 +36,7 @@ profile:
 - power_cut: on battery with the adapter still there: keeps running, then
   sleeps with a wake-up, and applies the profile again when the power is back;
 - low_battery: on battery below the percentage: switches;
+- switch_back on away or low_battery: switches back once the reason is gone;
 - lid_closed: awake_on_power: disablesleep follows the power source.
 
 After a switch it shows a notification, and sleeps the Mac when the lid is
@@ -117,7 +119,7 @@ func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 
 // Switch applies the profile like `sam use --force`: an automatic switch
 // can't wait for someone to keep a change made by hand.
-func (e watchEnv) Switch(ctx context.Context, name string) (mac.Settings, error) {
+func (e watchEnv) Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
 	w, err := e.d.load(ctx, e.cmd)
 	if err != nil {
 		return mac.Settings{}, err
@@ -132,7 +134,7 @@ func (e watchEnv) Switch(ctx context.Context, name string) (mac.Settings, error)
 		return mac.Settings{}, err
 	}
 
-	if _, err := e.d.switchTo(e.cmd, w, name, p); err != nil {
+	if _, err := e.d.switchTo(e.cmd, w, name, p, back); err != nil {
 		return mac.Settings{}, err
 	}
 

@@ -168,20 +168,9 @@ func (h *harness) installed(name string) {
 
 // run executes args and returns what reached stdout and stderr, and the error
 // main would print.
-func (h *harness) run(args ...string) (string, string, error) {
-	h.t.Helper()
-
-	return h.runContext(context.Background(), args...)
-}
-
-// runContext is run with a context, for a command that runs until it's
-// cancelled.
-func (h *harness) runContext(ctx context.Context, args ...string) (string, string, error) {
-	h.t.Helper()
-
-	var stdout, stderr bytes.Buffer
-
-	root := newRootCmd(deps{
+// deps is the test seam for the harness's fake Mac, home and clock.
+func (h *harness) deps() deps {
+	return deps{
 		runner:     h.runner,
 		getenv:     func(key string) string { return h.env[key] },
 		now:        func() time.Time { return h.now },
@@ -199,7 +188,23 @@ func (h *harness) runContext(ctx context.Context, args ...string) (string, strin
 
 			return ctx.Err()
 		},
-	})
+	}
+}
+
+func (h *harness) run(args ...string) (string, string, error) {
+	h.t.Helper()
+
+	return h.runContext(context.Background(), args...)
+}
+
+// runContext is run with a context, for a command that runs until it's
+// cancelled.
+func (h *harness) runContext(ctx context.Context, args ...string) (string, string, error) {
+	h.t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	root := newRootCmd(h.deps())
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
 	root.SetIn(strings.NewReader(h.stdin))

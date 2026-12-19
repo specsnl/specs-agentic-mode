@@ -74,6 +74,8 @@ profiles:
       adapter_mac: ""
       # Another profile; left out, fallback_profile.
       switch_to: laptop
+      # Switch back once the Mac is on power with its adapter again.
+      switch_back: false
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
     # up every wake_every_minutes (1 to 1440) to check for power.
@@ -92,6 +94,8 @@ profiles:
     low_battery:
       min_battery_percent: 20
       switch_to: laptop
+      # Switch back once the Mac is on power again.
+      switch_back: false
 
   laptop:
     description: The power settings this Mac had before sam
@@ -119,11 +123,13 @@ Per profile; every key is optional, and a key left out is the base:
 | `claude.enable_plugins`           | plugin ids to turn on                                                       | none                        |
 | `away.adapter_mac`                | the cabled network adapter's MAC address, `aa:bb:cc:dd:ee:ff`; empty is off | empty                       |
 | `away.switch_to`                  | another profile                                                             | `fallback_profile`          |
+| `away.switch_back`                | `true` to switch back once the Mac is on power with its adapter again       | `false`                     |
 | `power_cut.max_minutes`           | 1 to 10080                                                                  | required with `power_cut`   |
 | `power_cut.min_battery_percent`   | 1 to 99                                                                     | required with `power_cut`   |
 | `power_cut.wake_every_minutes`    | 1 to 1440                                                                   | required with `power_cut`   |
 | `low_battery.min_battery_percent` | 1 to 99                                                                     | required with `low_battery` |
 | `low_battery.switch_to`           | another profile                                                             | `fallback_profile`          |
+| `low_battery.switch_back`         | `true` to switch back once the Mac is on power again                        | `false`                     |
 
 ### `idle_sleep`
 
