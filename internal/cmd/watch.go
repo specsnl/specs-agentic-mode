@@ -26,10 +26,12 @@ func newWatchCmd(d deps) *cobra.Command {
 keeps running until it's stopped, and writes what it does to stderr, which the
 agent sends to ~/Library/Logs/specs-agentic-mode/watch.log.
 
-It checks on every power source change (pmset -g pslog) and every 30 seconds,
-and acts on the active profile:
+It checks on every power source change (pmset -g pslog) and every
+watch.interval_seconds of the config, 30 by default, and acts on the active
+profile:
 
-- away: on battery without the cabled adapter, twice in a row: switches;
+- away: on battery without the cabled adapter, watch.away_checks times in a
+  row (2 by default): switches;
 - power_cut: on battery with the adapter still there: keeps running, then
   sleeps with a wake-up, and applies the profile again when the power is back;
 - low_battery: on battery below the percentage: switches;
@@ -46,9 +48,6 @@ closed and the new profile lets it sleep with the lid closed.`,
 
 			go d.powerEvents(ctx, cmd, events)
 
-			ticker := time.NewTicker(watch.Interval)
-			defer ticker.Stop()
-
 			fmt.Fprintf(cmd.ErrOrStderr(), "%s watching\n", d.clock().Format(time.DateTime))
 
 			for {
@@ -56,11 +55,12 @@ closed and the new profile lets it sleep with the lid closed.`,
 					fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", d.clock().Format(time.DateTime), err)
 				}
 
+				// A new timer per check, so a changed interval counts from the next one.
 				select {
 				case <-ctx.Done():
 					return nil
 				case <-events:
-				case <-ticker.C:
+				case <-time.After(w.Interval()):
 				}
 			}
 		},

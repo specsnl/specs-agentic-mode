@@ -6,6 +6,14 @@
 # profile after `sam install`.
 fallback_profile: laptop
 
+# How often the watcher checks the Mac, besides on every power source change:
+# every interval_seconds (5 to 600); a shorter interval runs pmset, ioreg and
+# ifconfig more often. away switches once away_checks checks in a row (1 to 10)
+# find the Mac on battery without its adapter.
+watch:
+  interval_seconds: 30
+  away_checks: 2
+
 # A profile name is lowercase letters, digits and dashes, starting with a
 # letter. A profile the defaults don't have starts empty: the base, the Mac's
 # own settings that `sam install` saved. Every key works in every profile.
@@ -29,8 +37,9 @@ profiles:
     claude:
       disable_plugins: [crit]
       # enable_plugins: []
-    # On battery, with the cabled adapter gone twice in a row: the Mac was taken
-    # along, so switch to switch_to. null turns an automatic switch off.
+    # On battery, with the cabled adapter gone watch.away_checks times in a
+    # row: the Mac was taken along, so switch to switch_to. null turns an
+    # automatic switch off.
     away:
       # The cabled adapter's MAC address; empty turns away off.
       adapter_mac: ""

@@ -175,6 +175,7 @@ func sorted(s []string) []string {
 func Default() Config {
 	cfg := Config{
 		FallbackProfile: "laptop",
+		Watch:           Watch{IntervalSeconds: 30, AwayChecks: 2},
 		Profiles: map[string]*Profile{
 			"server": {
 				Description:         "At home on ethernet and power, reachable from anywhere",

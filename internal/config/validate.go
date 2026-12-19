@@ -19,6 +19,10 @@ const (
 	maxDisplayMinutes  = 24 * 60
 	maxPowerCutMinutes = 7 * 24 * 60
 	maxWakeMinutes     = 24 * 60
+
+	minIntervalSeconds = 5
+	maxIntervalSeconds = 10 * 60
+	maxAwayChecks      = 10
 )
 
 // Validate checks what the decoder can't: names, values out of range, and
@@ -37,6 +41,14 @@ func (c Config) Validate() error {
 
 	if _, ok := c.Profiles[c.FallbackProfile]; !ok {
 		fail("fallback_profile: %q is not a profile", c.FallbackProfile)
+	}
+
+	if v := c.Watch.IntervalSeconds; v < minIntervalSeconds || v > maxIntervalSeconds {
+		fail("watch.interval_seconds: %d is not between %d and %d", v, minIntervalSeconds, maxIntervalSeconds)
+	}
+
+	if v := c.Watch.AwayChecks; v < 1 || v > maxAwayChecks {
+		fail("watch.away_checks: %d is not between 1 and %d", v, maxAwayChecks)
 	}
 
 	for _, name := range c.Names() {

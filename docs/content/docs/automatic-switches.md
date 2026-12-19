@@ -4,16 +4,22 @@ weight: 6
 ---
 
 `sam install` starts a launchd agent, `nl.specs.agentic-mode.watch`, that runs `sam watch` for as long as you're
-logged in. It checks the Mac on every power source change and every 30 seconds, and acts on the active profile:
+logged in. It checks the Mac on every power source change and every `watch.interval_seconds` (30 by default), and
+acts on the active profile:
 
-| Setting                      | When                                                           | Does                                                                                                |
-|------------------------------|----------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `away`                       | on battery, and no interface has `adapter_mac`, twice in a row | switches to `switch_to`                                                                             |
-| `power_cut`                  | on battery, and the adapter is still there                     | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps and wakes up now and then |
-| `low_battery`                | on battery, below `min_battery_percent`                        | switches to `switch_to`                                                                             |
-| `lid_closed: awake_on_power` | the power source changes                                       | `disablesleep` on with power, off on battery                                                        |
+| Setting                      | When                                                                                              | Does                                                                                                |
+|------------------------------|---------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `away`                       | on battery, and no interface has `adapter_mac`, `watch.away_checks` times in a row (2 by default) | switches to `switch_to`                                                                             |
+| `power_cut`                  | on battery, and the adapter is still there                                                        | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps and wakes up now and then |
+| `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                             |
+| `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                        |
 
 What it does goes to `~/Library/Logs/specs-agentic-mode/watch.log`.
+
+The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
+restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often. With
+`away_checks: 1`, a Mac caught on battery while you replug the adapter can switch; the default of 2 rules that out.
+See [Configuration]({{< ref "configuration.md" >}}).
 
 ## `server` away from home
 
