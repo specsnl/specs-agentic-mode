@@ -16,6 +16,19 @@ sam install
 Then `sam use server`, `sam status`, and `sam use laptop` to go back. See
 [Getting started](https://sam.specs.dev/docs/getting-started/).
 
+### Release candidates
+
+The `@rc` cask follows every tag, release candidates (`v1.2.0-rc.1`) included:
+
+```bash
+brew install specsnl/tap/specs-agentic-mode@rc
+sam install
+```
+
+`brew upgrade specsnl/tap/specs-agentic-mode@rc` moves to the newest tag. Both casks install `specs-agentic-mode`
+and `sam`, so install one at a time: to switch, `brew uninstall` the one you have first. Run `sam install` again
+after an upgrade or a switch when `sam status` says the helper is older.
+
 ## Development
 
 Every command runs through [Task](https://taskfile.dev) and Docker; see [AGENTS.md](AGENTS.md) and the design in
