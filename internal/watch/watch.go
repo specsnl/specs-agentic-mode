@@ -1,6 +1,6 @@
 // Package watch is the watcher's logic: what `sam watch` does on every power
-// event and every 30 seconds. It reaches the Mac only through Env, so the tests
-// drive it with fakes and a fake clock.
+// event and every watch.interval_seconds. It reaches the Mac only through Env,
+// so the tests drive it with fakes and a fake clock.
 package watch
 
 import (
@@ -16,13 +16,6 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
-
-// Interval is how often the watcher checks without a power event.
-const Interval = 30 * time.Second
-
-// AwayStreak is how many checks in a row must find the Mac on battery without
-// its adapter before away switches: one could catch the adapter mid-replug.
-const AwayStreak = 2
 
 // WakeLayout is the date pmset schedule wake takes: MM/dd/yy HH:mm:ss.
 const WakeLayout = "01/02/06 15:04:05"
@@ -69,6 +62,9 @@ type Watcher struct {
 	lastSource mac.Source
 	awayStreak int
 
+	// interval is the config's watch.interval_seconds at the last check.
+	interval time.Duration
+
 	// cutSince is when the power cut began; zero without one.
 	cutSince time.Time
 
@@ -84,6 +80,8 @@ func (w *Watcher) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	w.interval = snap.Config.Watch.Interval()
 
 	if snap.Active == nil {
 		w.reset()
@@ -128,7 +126,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
 		w.awayStreak++
-		if w.awayStreak >= AwayStreak {
+		if w.awayStreak >= snap.Config.Watch.AwayChecks {
 			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live)
 		}
 	} else {
@@ -150,6 +148,16 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// Interval is how long to wait for the next check without a power event: the
+// config's at the last check, which a failed load leaves unchanged.
+func (w *Watcher) Interval() time.Duration {
+	if w.interval == 0 {
+		return config.Default().Watch.Interval()
+	}
+
+	return w.interval
 }
 
 func (w *Watcher) reset() {

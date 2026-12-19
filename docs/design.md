@@ -132,7 +132,8 @@ reads `claude-plugins.json`, so the source keeps the user's own values and `chez
 
 The launchd agent `nl.specs.agentic-mode.watch` in `~/Library/LaunchAgents` runs `sam watch`, which keeps running.
 It reacts to power source changes from `pmset -g pslog`, and checks the adapter, the battery, the lid and the
-differences every 30 seconds. It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes
+differences every `watch.interval_seconds` (30 by default; the config is read at every check, so a change counts from
+the next one). It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes
 `lid_closed: awake_on_power` follow the power source:
 
 | Situation                                  | On battery | Adapter there   | `server` does                   |

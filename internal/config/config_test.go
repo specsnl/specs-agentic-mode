@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 )
@@ -122,6 +123,10 @@ func TestDefault(t *testing.T) {
 		t.Errorf("server = %+v", server)
 	}
 
+	if cfg.Watch.Interval() != 30*time.Second || cfg.Watch.AwayChecks != 2 {
+		t.Errorf("watch = %+v", cfg.Watch)
+	}
+
 	laptop := cfg.Profiles["laptop"]
 	if laptop.IdleSleep != config.IdleSleepBase || laptop.LidClosed != config.LidClosedBase || laptop.SSH != nil {
 		t.Errorf("laptop is not the base: %+v", laptop)
@@ -183,6 +188,15 @@ profiles:
 	}
 }
 
+// A watch key left out keeps its default.
+func TestParse_WatchMergesPerKey(t *testing.T) {
+	cfg := parse(t, "watch:\n  interval_seconds: 10\n")
+
+	if cfg.Watch.Interval() != 10*time.Second || cfg.Watch.AwayChecks != 2 {
+		t.Errorf("watch = %+v, want 10 seconds and the default away_checks", cfg.Watch)
+	}
+}
+
 func TestParse_NullTurnsASwitchOff(t *testing.T) {
 	cfg := parse(t, "profiles:\n  server:\n    power_cut: null\n    claude:\n      disable_plugins: []\n")
 
@@ -226,6 +240,7 @@ func TestParse_UnknownKey(t *testing.T) {
 		"profiles:\n  server:\n    idle: never\n",
 		"profiles:\n  travel:\n    claude:\n      plugins: [crit]\n",
 		"profiles:\n  server:\n    away:\n      mac: aa:bb:cc:dd:ee:ff\n",
+		"watch:\n  interval: 10\n",
 	} {
 		_, err := config.Parse([]byte(data))
 		if !errors.Is(err, config.ErrInvalid) || !strings.Contains(err.Error(), "not found") {
@@ -254,6 +269,11 @@ func TestParse_InvalidValues(t *testing.T) {
 		{"max minutes", "profiles:\n  server:\n    power_cut: { max_minutes: 0 }\n", "power_cut.max_minutes: 0"},
 		{"wake minutes", "profiles:\n  server:\n    power_cut: { wake_every_minutes: 2000 }\n", "wake_every_minutes: 2000"},
 		{"type", "profiles:\n  server:\n    ssh: maybe\n", "cannot unmarshal"},
+		{"interval", "watch:\n  interval_seconds: 4\n", "watch.interval_seconds: 4 is not between 5 and 600"},
+		{"interval max", "watch:\n  interval_seconds: 601\n", "watch.interval_seconds: 601"},
+		{"away_checks", "watch:\n  away_checks: 0\n", "watch.away_checks: 0 is not between 1 and 10"},
+		{"away_checks max", "watch:\n  away_checks: 11\n", "watch.away_checks: 11"},
+		{"watch type", "watch:\n  away_checks: often\n", "cannot unmarshal"},
 	}
 
 	for _, tt := range tests {

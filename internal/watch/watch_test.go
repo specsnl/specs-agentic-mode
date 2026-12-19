@@ -3,6 +3,7 @@ package watch_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -137,6 +138,53 @@ func TestAway_TakenAlong(t *testing.T) {
 
 	if e.active != "laptop" {
 		t.Errorf("active = %s", e.active)
+	}
+}
+
+func TestAway_Checks(t *testing.T) {
+	for _, checks := range []int{1, 3} {
+		t.Run(fmt.Sprint(checks), func(t *testing.T) {
+			e := newEnv(t, fmt.Sprintf("watch: { away_checks: %d }\n", checks)+serverWithAdapter, "server")
+			w, _, _ := newWatcher(e)
+
+			check(t, w, e)
+
+			e.live.Supply.Source = mac.Battery
+			e.adapters = nil
+
+			for range checks - 1 {
+				check(t, w, e)
+			}
+
+			check(t, w, e,
+				"switch laptop",
+				"notify Switched to laptop: on battery without its adapter: taken along.",
+			)
+		})
+	}
+}
+
+func TestWatcher_Interval(t *testing.T) {
+	e := newEnv(t, "watch: { interval_seconds: 10 }\n", "laptop")
+	w, _, _ := newWatcher(e)
+
+	if got := w.Interval(); got != 30*time.Second {
+		t.Errorf("Interval before a check = %v, want the default 30s", got)
+	}
+
+	check(t, w, e)
+
+	if got := w.Interval(); got != 10*time.Second {
+		t.Errorf("Interval = %v, want 10s from the config", got)
+	}
+
+	// A changed config counts from the next check.
+	e.cfg.Watch.IntervalSeconds = 60
+
+	check(t, w, e)
+
+	if got := w.Interval(); got != time.Minute {
+		t.Errorf("Interval after a change = %v, want 1m", got)
 	}
 }
 

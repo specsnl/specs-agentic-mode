@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -49,11 +50,29 @@ type Config struct {
 	// otherwise, and the active profile after install.
 	FallbackProfile string `yaml:"fallback_profile" json:"fallback_profile"`
 
+	Watch Watch `yaml:"watch" json:"watch"`
+
 	Profiles map[string]*Profile `yaml:"profiles" json:"profiles"`
 
 	// Path is the file the Config was read from, for messages; empty when no
 	// file was found and the Config is the defaults.
 	Path string `yaml:"-" json:"-"`
+}
+
+// Watch is how often the watcher checks the Mac.
+type Watch struct {
+	// IntervalSeconds is the time between checks without a power event.
+	IntervalSeconds int `yaml:"interval_seconds" json:"interval_seconds"`
+
+	// AwayChecks is how many checks in a row must find the Mac on battery
+	// without its adapter before away switches: one could catch the adapter
+	// mid-replug.
+	AwayChecks int `yaml:"away_checks" json:"away_checks"`
+}
+
+// Interval is IntervalSeconds as a duration.
+func (w Watch) Interval() time.Duration {
+	return time.Duration(w.IntervalSeconds) * time.Second
 }
 
 // Profile returns the named profile, or ErrUnknownProfile.
@@ -123,6 +142,7 @@ func LoadFile(path string) (Config, error) {
 // is reported with its line.
 type file struct {
 	FallbackProfile *string             `yaml:"fallback_profile"`
+	Watch           *Watch              `yaml:"watch"`
 	Profiles        map[string]*Profile `yaml:"profiles"`
 }
 
@@ -130,6 +150,7 @@ type file struct {
 // decoded over its default.
 type merging struct {
 	FallbackProfile *string              `yaml:"fallback_profile"`
+	Watch           yaml.Node            `yaml:"watch"`
 	Profiles        map[string]yaml.Node `yaml:"profiles"`
 }
 
@@ -151,6 +172,12 @@ func Parse(data []byte) (Config, error) {
 
 	if in.FallbackProfile != nil {
 		cfg.FallbackProfile = *in.FallbackProfile
+	}
+
+	if !in.Watch.IsZero() {
+		if err := in.Watch.Decode(&cfg.Watch); err != nil {
+			return Config{}, fmt.Errorf("%w: watch: %w", ErrInvalid, err)
+		}
 	}
 
 	for name, node := range in.Profiles {

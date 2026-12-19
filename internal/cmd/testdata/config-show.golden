@@ -1,4 +1,7 @@
 fallback_profile: laptop
+watch:
+  interval_seconds: 30
+  away_checks: 2
 profiles:
   hybrid:
     description: At the office, controllable from your phone

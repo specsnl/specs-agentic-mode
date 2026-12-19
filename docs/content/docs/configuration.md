@@ -35,6 +35,14 @@ passes as a setting that does nothing. Every command reads the file, so a mistak
 # profile after `sam install`.
 fallback_profile: laptop
 
+# How often the watcher checks the Mac, besides on every power source change:
+# every interval_seconds (5 to 600); a shorter interval runs pmset, ioreg and
+# ifconfig more often. away switches once away_checks checks in a row (1 to 10)
+# find the Mac on battery without its adapter.
+watch:
+  interval_seconds: 30
+  away_checks: 2
+
 # A profile name is lowercase letters, digits and dashes, starting with a
 # letter. A profile the defaults don't have starts empty: the base, the Mac's
 # own settings that `sam install` saved. Every key works in every profile.
@@ -58,8 +66,9 @@ profiles:
     claude:
       disable_plugins: [crit]
       # enable_plugins: []
-    # On battery, with the cabled adapter gone twice in a row: the Mac was taken
-    # along, so switch to switch_to. null turns an automatic switch off.
+    # On battery, with the cabled adapter gone watch.away_checks times in a
+    # row: the Mac was taken along, so switch to switch_to. null turns an
+    # automatic switch off.
     away:
       # The cabled adapter's MAC address; empty turns away off.
       adapter_mac: ""
@@ -88,10 +97,12 @@ profiles:
 
 ## Keys
 
-| Key                | Values                                  | Default                                                                                                 |
-|--------------------|-----------------------------------------|---------------------------------------------------------------------------------------------------------|
-| `fallback_profile` | a profile name                          | `laptop`: the active profile after `install`, and where automatic switches go unless they say otherwise |
-| `profiles`         | profile names, each with the keys below | `server`, `hybrid` and `laptop`                                                                         |
+| Key                      | Values                                                                                                | Default                                                                                                 |
+|--------------------------|-------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| `fallback_profile`       | a profile name                                                                                        | `laptop`: the active profile after `install`, and where automatic switches go unless they say otherwise |
+| `watch.interval_seconds` | 5 to 600: seconds between the watcher's checks, besides one on every power source change              | `30`                                                                                                    |
+| `watch.away_checks`      | 1 to 10: checks in a row that must find the Mac on battery without its adapter before `away` switches | `2`                                                                                                     |
+| `profiles`               | profile names, each with the keys below                                                               | `server`, `hybrid` and `laptop`                                                                         |
 
 Per profile; every key is optional, and a key left out is the base:
 
@@ -140,4 +151,4 @@ installed from. See [Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
 
 Besides unknown keys, sam rejects a profile name that isn't lowercase letters, digits and dashes starting with a
 letter, a `fallback_profile` or `switch_to` that isn't a profile, a plugin id in both lists, an invalid MAC address,
-and minutes or percentages out of range. It reports every problem at once.
+and minutes, seconds, check counts or percentages out of range. It reports every problem at once.
