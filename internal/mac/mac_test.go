@@ -2,9 +2,11 @@ package mac_test
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
@@ -250,5 +252,47 @@ func TestReader_ReadCabled(t *testing.T) {
 	failing := &infratest.Runner{Handle: func(infratest.Call) ([]byte, error) { return nil, errors.New("boom") }}
 	if _, err := (mac.Reader{Runner: failing}).ReadCabled(t.Context()); err == nil {
 		t.Error("ReadCabled ignores a failing networksetup")
+	}
+}
+
+func TestReader_IfconfigStderr(t *testing.T) {
+	const warning = "ifconfig: ioctl(SIOCGIFAFLAG_IN6): Device not configured"
+
+	reads := map[string]func(mac.Reader) error{
+		"ReadAdapters": func(r mac.Reader) error { _, err := r.ReadAdapters(t.Context()); return err },
+		"ReadCabled":   func(r mac.Reader) error { _, err := r.ReadCabled(t.Context()); return err },
+	}
+
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			// ifconfig warns about interfaces it can't query and still succeeds:
+			// the warning goes nowhere.
+			var fail error
+
+			runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+				if c.Command.Name != mac.Ifconfig {
+					return fixture(t, "networksetup-ports.txt"), nil
+				}
+
+				if c.Command.Stderr == nil {
+					t.Fatal("ifconfig's stderr goes to the user")
+				}
+
+				_, _ = io.WriteString(c.Command.Stderr, warning+"\n")
+
+				return fixture(t, "ifconfig-cabled.txt"), fail
+			}}
+
+			if err := read(mac.Reader{Runner: runner}); err != nil {
+				t.Fatalf("%s = %v", name, err)
+			}
+
+			// A failing ifconfig says why.
+			fail = infratest.ExitError{Code: 1}
+
+			if err := read(mac.Reader{Runner: runner}); err == nil || !strings.Contains(err.Error(), warning) {
+				t.Errorf("%s = %v; want an error with %q", name, err, warning)
+			}
+		})
 	}
 }

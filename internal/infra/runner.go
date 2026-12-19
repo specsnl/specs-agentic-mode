@@ -26,7 +26,7 @@ type Command struct {
 	Args []string
 
 	// Stderr, when set, takes the program's stderr instead of the runner's: for
-	// a program whose failure is an answer, not something to show.
+	// a program whose stderr is an answer or noise, not something to show.
 	Stderr io.Writer
 }
 
