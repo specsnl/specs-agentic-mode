@@ -99,6 +99,12 @@ profiles:
 
   laptop:
     description: The power settings this Mac had before sam
+    # On joining a network, recognised by its router's MAC address (`sam
+    # status` shows it): switch to switch_to, another profile; left out,
+    # fallback_profile. List as many networks as you like.
+    # network:
+    #   - switch_to: hybrid
+    #     gateway_mac: "00:00:5e:00:53:01"
 ```
 
 ## Keys
@@ -112,24 +118,27 @@ profiles:
 
 Per profile; every key is optional, and a key left out is the base:
 
-| Key                               | Values                                                                      | Default                     |
-|-----------------------------------|-----------------------------------------------------------------------------|-----------------------------|
-| `description`                     | text, shown by `sam profiles` and `sam status`                              | empty                       |
-| `idle_sleep`                      | `base`; `never`; `never_on_power` (battery keeps the base's)                | `base`                      |
-| `lid_closed`                      | `base`; `awake`; `awake_on_power`; `awake_on_power_with_display`            | `base`                      |
-| `display_sleep_minutes`           | `power` and `battery`, each 0 (never) to 1440, each optional                | the base                    |
-| `ssh`                             | `true`, `false`                                                             | the base                    |
-| `claude.disable_plugins`          | plugin ids to turn off                                                      | none                        |
-| `claude.enable_plugins`           | plugin ids to turn on                                                       | none                        |
-| `away.adapter_mac`                | the cabled network adapter's MAC address, `aa:bb:cc:dd:ee:ff`; empty is off | empty                       |
-| `away.switch_to`                  | another profile                                                             | `fallback_profile`          |
-| `away.switch_back`                | `true` to switch back once the Mac is on power with its adapter again       | `false`                     |
-| `power_cut.max_minutes`           | 1 to 10080                                                                  | required with `power_cut`   |
-| `power_cut.min_battery_percent`   | 1 to 99                                                                     | required with `power_cut`   |
-| `power_cut.wake_every_minutes`    | 1 to 1440                                                                   | required with `power_cut`   |
-| `low_battery.min_battery_percent` | 1 to 99                                                                     | required with `low_battery` |
-| `low_battery.switch_to`           | another profile                                                             | `fallback_profile`          |
-| `low_battery.switch_back`         | `true` to switch back once the Mac is on power again                        | `false`                     |
+| Key                               | Values                                                                                          | Default                     |
+|-----------------------------------|-------------------------------------------------------------------------------------------------|-----------------------------|
+| `description`                     | text, shown by `sam profiles` and `sam status`                                                  | empty                       |
+| `idle_sleep`                      | `base`; `never`; `never_on_power` (battery keeps the base's)                                    | `base`                      |
+| `lid_closed`                      | `base`; `awake`; `awake_on_power`; `awake_on_power_with_display`                                | `base`                      |
+| `display_sleep_minutes`           | `power` and `battery`, each 0 (never) to 1440, each optional                                    | the base                    |
+| `ssh`                             | `true`, `false`                                                                                 | the base                    |
+| `claude.disable_plugins`          | plugin ids to turn off                                                                          | none                        |
+| `claude.enable_plugins`           | plugin ids to turn on                                                                           | none                        |
+| `away.adapter_mac`                | the cabled network adapter's MAC address, `aa:bb:cc:dd:ee:ff`; empty is off                     | empty                       |
+| `away.switch_to`                  | another profile                                                                                 | `fallback_profile`          |
+| `away.switch_back`                | `true` to switch back once the Mac is on power with its adapter again                           | `false`                     |
+| `power_cut.max_minutes`           | 1 to 10080                                                                                      | required with `power_cut`   |
+| `power_cut.min_battery_percent`   | 1 to 99                                                                                         | required with `power_cut`   |
+| `power_cut.wake_every_minutes`    | 1 to 1440                                                                                       | required with `power_cut`   |
+| `low_battery.min_battery_percent` | 1 to 99                                                                                         | required with `low_battery` |
+| `low_battery.switch_to`           | another profile                                                                                 | `fallback_profile`          |
+| `low_battery.switch_back`         | `true` to switch back once the Mac is on power again                                            | `false`                     |
+| `network`                         | a list of networks, each `gateway_mac` and `switch_to`; the same `gateway_mac` once per profile | none                        |
+| `network[].gateway_mac`           | the router's MAC address, as `sam status` shows it                                              | required with a network     |
+| `network[].switch_to`             | another profile                                                                                 | `fallback_profile`          |
 
 ### `idle_sleep`
 

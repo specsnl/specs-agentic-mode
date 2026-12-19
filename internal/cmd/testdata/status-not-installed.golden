@@ -1,6 +1,7 @@
 Profile:         none: not installed, run `sam install`
 Power source:    power, battery 80%
 Lid:             open
+Network:         none
 SSH:             off
 Claude plugins:  your own settings
 Helper:          not installed

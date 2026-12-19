@@ -105,7 +105,7 @@ Rulesets.
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
-  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup` and `ifconfig`.
+  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`.
 - **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
   checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
   can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`.
@@ -140,7 +140,7 @@ specs-agentic-mode/
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
     ├── helper/      # the root helper (helper.sh, embedded), its sudoers rule and install scripts
     ├── launchd/     # the watcher's launchd agent
-    ├── mac/         # reads the live state: pmset, ioreg, launchctl and the network adapters, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
     ├── state/       # the state directory: the base and the active profile

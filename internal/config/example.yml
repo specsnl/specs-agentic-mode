@@ -70,3 +70,9 @@ profiles:
 
   laptop:
     description: The power settings this Mac had before sam
+    # On joining a network, recognised by its router's MAC address (`sam
+    # status` shows it): switch to switch_to, another profile; left out,
+    # fallback_profile. List as many networks as you like.
+    # network:
+    #   - switch_to: hybrid
+    #     gateway_mac: "00:00:5e:00:53:01"

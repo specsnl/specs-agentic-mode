@@ -5,3 +5,9 @@ profiles:
     away:
       # USB 10/100/1G/2.5G/5G/10G LAN (en13)
       adapter_mac: "00:00:5e:00:53:13"
+  # The network the Mac is on now: uncomment to switch from laptop to hybrid
+  # whenever the Mac joins it.
+  # laptop:
+  #   network:
+  #     - gateway_mac: "00:00:5e:00:53:01"
+  #       switch_to: hybrid

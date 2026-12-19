@@ -55,3 +55,13 @@ func TestMac_Ports(t *testing.T) {
 		t.Errorf("ReadCabled = %+v, %v; want %+v", got, err, m.Ports[1:])
 	}
 }
+
+func TestMac_Gateways(t *testing.T) {
+	m := mactest.New()
+	m.Gateways = []mac.Gateway{{IP: "192.0.2.1", Device: "en0", MAC: "00:00:5e:00:53:01"}}
+
+	gateways, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadGateways(t.Context())
+	if err != nil || !reflect.DeepEqual(gateways, m.Gateways) {
+		t.Errorf("ReadGateways = %+v, %v; want %+v", gateways, err, m.Gateways)
+	}
+}

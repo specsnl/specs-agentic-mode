@@ -1,0 +1,45 @@
+<dictionary> {
+  ARPResolvedHardwareAddress : 0:0:5e:0:53:1
+  ARPResolvedIPAddress : 192.0.2.1
+  AdditionalRoutes : <array> {
+    0 : <dictionary> {
+      DestinationAddress : 192.0.2.10
+      SubnetMask : 255.255.255.255
+    }
+  }
+  Addresses : <array> {
+    0 : 192.0.2.10
+  }
+  ConfirmedInterfaceName : en13
+  InterfaceName : en13
+  NetworkSignature : IPv4.Router=192.0.2.1;IPv4.RouterHardwareAddress=0:0:5e:0:53:1
+  NetworkSignatureHash : <data> 0x0000000000000000000000000000000000000001
+  Router : 192.0.2.1
+  SubnetMasks : <array> {
+    0 : 255.255.255.0
+  }
+}
+<dictionary> {
+  ARPResolvedHardwareAddress : 0:0:5e:0:53:1
+  ARPResolvedIPAddress : 192.0.2.1
+  Addresses : <array> {
+    0 : 192.0.2.11
+  }
+  ConfirmedInterfaceName : en0
+  InterfaceName : en0
+  NetworkSignature : IPv4.Router=192.0.2.1;IPv4.RouterHardwareAddress=0:0:5e:0:53:1
+  NetworkSignatureHash : <data> 0x0000000000000000000000000000000000000001
+  Router : 192.0.2.1
+  SubnetMasks : <array> {
+    0 : 255.255.255.0
+  }
+}
+<dictionary> {
+  Addresses : <array> {
+    0 : 198.51.100.7
+  }
+  InterfaceName : utun4
+  NetworkSignature : VPN.RemoteAddress=203.0.113.9
+  Router : 198.51.100.7
+  ServerAddress : 203.0.113.9
+}

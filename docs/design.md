@@ -147,7 +147,11 @@ Without `adapter_mac`, any time on battery counts as a power cut, and `away` doe
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
 `low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:
 on power with the adapter after `away`, on power after `low_battery`. The state file, not the watcher's memory, holds
-it, so a restart keeps it, and a `use` by hand, which saves a new `Active`, drops it. The logic is in `internal/watch` behind an
+it, so a restart keeps it, and a `use` by hand, which saves a new `Active`, drops it. A profile's `network` switches
+when the Mac joins a listed network, told by the router's MAC address in configd's network signature, which `scutil`
+reads from `State:/Network/Service/*/IPv4`. The Wi-Fi name needs Location Services permission, and `arp` and `netstat`
+leave out every MAC address for a program without Local Network permission, which sam doesn't have; configd's state
+it can read. Only a router that wasn't there at the previous check counts, and the first check only notes them. The logic is in `internal/watch` behind an
 `Env`, so the tests drive it with a fake Mac and a fake clock.
 
 ## The Herdr mod
@@ -214,7 +218,7 @@ specs-agentic-mode/
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
-    ├── mac/         # reads the live state: pmset, ioreg, launchctl and the network adapters, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
     ├── state/       # the state directory: the base, the active profile
     ├── helper/      # the embedded root helper and the sudoers rule

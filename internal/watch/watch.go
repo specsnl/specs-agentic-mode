@@ -40,6 +40,10 @@ type Env interface {
 	// Adapters returns the MAC addresses of the network interfaces there are.
 	Adapters(ctx context.Context) ([]string, error)
 
+	// Gateways returns the MAC addresses of the routers of the networks the
+	// Mac is on.
+	Gateways(ctx context.Context) ([]string, error)
+
 	// Switch applies a profile, as `sam use --force` does, and returns the
 	// settings the Mac now has. back is the switch to undo later, or nil.
 	Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error)
@@ -65,6 +69,10 @@ type Watcher struct {
 	// backStreak counts the checks that found the Mac on power with its
 	// adapter, for switching back after away.
 	backStreak int
+
+	// gateways are the routers the last check found, for telling when the Mac
+	// joins a network; nil before a check that read them.
+	gateways []string
 
 	// interval is the config's watch.interval_seconds at the last check.
 	interval time.Duration
@@ -139,6 +147,14 @@ func (w *Watcher) Check(ctx context.Context) error {
 		}
 	}
 
+	if n, err := w.joined(ctx, p.Network); err != nil || n != nil {
+		if err != nil {
+			return err
+		}
+
+		return w.switchTo(ctx, n.SwitchTo, "joined the network of router "+n.GatewayMAC, live, nil)
+	}
+
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
 		w.awayStreak++
 		if w.awayStreak >= snap.Config.Watch.AwayChecks {
@@ -203,6 +219,38 @@ func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBatter
 	w.backStreak++
 
 	return w.backStreak >= cfg.Watch.AwayChecks
+}
+
+// joined returns the first of networks whose router wasn't there at the last
+// check and is now: the Mac joined it. The first check only notes the routers,
+// so a restart of the watcher doesn't switch. A profile without networks reads
+// nothing.
+func (w *Watcher) joined(ctx context.Context, networks []config.Network) (*config.Network, error) {
+	if len(networks) == 0 {
+		w.gateways = nil
+
+		return nil, nil
+	}
+
+	gateways, err := w.Env.Gateways(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	before := w.gateways
+	w.gateways = append([]string{}, gateways...)
+
+	if before == nil {
+		return nil, nil
+	}
+
+	for i, n := range networks {
+		if slices.Contains(gateways, n.GatewayMAC) && !slices.Contains(before, n.GatewayMAC) {
+			return &networks[i], nil
+		}
+	}
+
+	return nil, nil
 }
 
 // switchBack is the switch to undo later when switch_back is on; nil when off.

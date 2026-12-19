@@ -21,13 +21,13 @@ func withAdapter(mac string) config.Config {
 }
 
 func TestAnnotated_IsTheDefaults(t *testing.T) {
-	if got := parse(t, string(config.Annotated("", nil))); !reflect.DeepEqual(got, config.Default()) {
+	if got := parse(t, string(config.Annotated("", nil, ""))); !reflect.DeepEqual(got, config.Default()) {
 		t.Errorf("example.yml differs from Default():\n got %+v\nwant %+v", got, config.Default())
 	}
 }
 
 func TestAnnotated_FillsInTheAdapter(t *testing.T) {
-	data := config.Annotated(adapterMAC, []string{"USB LAN (en13)"})
+	data := config.Annotated(adapterMAC, []string{"USB LAN (en13)"}, "")
 
 	if !strings.Contains(string(data), "      # USB LAN (en13)\n      adapter_mac: \""+adapterMAC+"\"\n") {
 		t.Errorf("the adapter isn't filled in:\n%s", data)
@@ -40,7 +40,7 @@ func TestAnnotated_FillsInTheAdapter(t *testing.T) {
 
 // A setting added to the config without a line in example.yml fails here.
 func TestAnnotated_HasEveryKey(t *testing.T) {
-	example := string(config.Annotated("", nil))
+	example := string(config.Annotated("", nil, ""))
 
 	for _, key := range yamlKeys(reflect.TypeFor[config.Config]()) {
 		if !regexp.MustCompile(`(?m)^\s*(#\s*)?` + key + `:`).MatchString(example) {
@@ -74,7 +74,7 @@ func yamlKeys(t reflect.Type) []string {
 }
 
 func TestMinimal(t *testing.T) {
-	data := config.Minimal(adapterMAC, []string{"a note"})
+	data := config.Minimal(adapterMAC, []string{"a note"}, "")
 
 	if !strings.Contains(string(data), "      # a note\n") {
 		t.Errorf("the note is missing:\n%s", data)
@@ -84,7 +84,7 @@ func TestMinimal(t *testing.T) {
 		t.Errorf("Minimal = %+v, want the defaults with the adapter", got)
 	}
 
-	if got := parse(t, string(config.Minimal("", nil))); !reflect.DeepEqual(got, config.Default()) {
+	if got := parse(t, string(config.Minimal("", nil, ""))); !reflect.DeepEqual(got, config.Default()) {
 		t.Errorf("Minimal without an adapter = %+v, want the defaults", got)
 	}
 }
@@ -114,7 +114,28 @@ func TestAnnotated_InTheDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(docs), "```yaml\n"+string(config.Annotated("", nil))+"```\n") {
+	if !strings.Contains(string(docs), "```yaml\n"+string(config.Annotated("", nil, ""))+"```\n") {
 		t.Error("docs/content/docs/configuration.md doesn't show internal/config/example.yml as it is")
+	}
+}
+
+// The router of the network the Mac is on goes into a commented-out network,
+// and changes nothing else.
+func TestExample_Gateway(t *testing.T) {
+	const gateway = "00:00:5e:00:53:42"
+
+	for name, data := range map[string][]byte{
+		"Annotated": config.Annotated("", nil, gateway),
+		"Minimal":   config.Minimal("", nil, gateway),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(string(data), "#     - gateway_mac: \""+gateway+"\"") && !strings.Contains(string(data), "#     gateway_mac: \""+gateway+"\"") {
+				t.Errorf("no commented-out network with the router:\n%s", data)
+			}
+
+			if got := parse(t, string(data)); !reflect.DeepEqual(got, config.Default()) {
+				t.Errorf("%s with a router = %+v, want the defaults", name, got)
+			}
+		})
 	}
 }

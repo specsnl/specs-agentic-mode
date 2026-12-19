@@ -56,6 +56,7 @@ type Profile struct {
 	Away       *Away       `yaml:"away,omitempty" json:"away,omitempty"`
 	PowerCut   *PowerCut   `yaml:"power_cut,omitempty" json:"power_cut,omitempty"`
 	LowBattery *LowBattery `yaml:"low_battery,omitempty" json:"low_battery,omitempty"`
+	Network    []Network   `yaml:"network,omitempty" json:"network,omitempty"`
 }
 
 // DisplaySleep is the display sleep in minutes per power source; nil is the
@@ -103,6 +104,15 @@ type LowBattery struct {
 
 	// SwitchBack switches back once the Mac is on power again.
 	SwitchBack bool `yaml:"switch_back,omitempty" json:"switch_back,omitempty"`
+}
+
+// Network switches when the Mac joins a network, recognised by its router's
+// MAC address.
+type Network struct {
+	GatewayMAC string `yaml:"gateway_mac" json:"gateway_mac"`
+
+	// SwitchTo is the profile to switch to; empty is fallback_profile.
+	SwitchTo string `yaml:"switch_to" json:"switch_to"`
 }
 
 // Settings is the part of a profile that `use` applies: what its Hash covers.
@@ -166,6 +176,10 @@ func (p *Profile) normalize() {
 
 	if p.Away != nil {
 		p.Away.AdapterMAC = strings.ToLower(p.Away.AdapterMAC)
+	}
+
+	for i := range p.Network {
+		p.Network[i].GatewayMAC = strings.ToLower(p.Network[i].GatewayMAC)
 	}
 }
 

@@ -296,3 +296,66 @@ func TestReader_IfconfigStderr(t *testing.T) {
 		})
 	}
 }
+
+func TestParseServiceKeys(t *testing.T) {
+	got := mac.ParseServiceKeys(fixture(t, "scutil-list.txt"))
+
+	if len(got) != 3 || got[2] != "State:/Network/Service/00000000-0000-0000-0000-000000000003/IPv4" {
+		t.Errorf("ParseServiceKeys = %q", got)
+	}
+}
+
+func TestParseServiceIPv4(t *testing.T) {
+	got := mac.ParseServiceIPv4(fixture(t, "scutil-show.txt"))
+
+	// The same router over the cable and over Wi-Fi; the VPN has no router
+	// hardware address and is left out.
+	want := []mac.Gateway{
+		{IP: "192.0.2.1", Device: "en13", MAC: "00:00:5e:00:53:01"},
+		{IP: "192.0.2.1", Device: "en0", MAC: "00:00:5e:00:53:01"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseServiceIPv4 = %+v, want %+v", got, want)
+	}
+}
+
+func TestReader_ReadGateways(t *testing.T) {
+	var scripts []string
+
+	runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+		if c.Command.Name != mac.Scutil || c.Command.Stdin == nil {
+			t.Fatalf("unexpected call %s", c.Command)
+		}
+
+		script, err := io.ReadAll(c.Command.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		scripts = append(scripts, string(script))
+
+		if strings.HasPrefix(string(script), "list ") {
+			return fixture(t, "scutil-list.txt"), nil
+		}
+
+		return fixture(t, "scutil-show.txt"), nil
+	}}
+
+	gateways, err := mac.Reader{Runner: runner}.ReadGateways(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := mac.GatewayMACs(gateways); !reflect.DeepEqual(got, []string{"00:00:5e:00:53:01"}) {
+		t.Errorf("GatewayMACs = %v", got)
+	}
+
+	if len(scripts) != 2 || strings.Count(scripts[1], "show State:/Network/Service/") != 3 {
+		t.Errorf("scutil got %q", scripts)
+	}
+
+	failing := &infratest.Runner{Handle: func(infratest.Call) ([]byte, error) { return nil, errors.New("boom") }}
+	if _, err := (mac.Reader{Runner: failing}).ReadGateways(t.Context()); err == nil {
+		t.Error("ReadGateways ignores a failing scutil")
+	}
+}

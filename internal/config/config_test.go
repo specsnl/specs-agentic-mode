@@ -197,6 +197,15 @@ func TestParse_WatchMergesPerKey(t *testing.T) {
 	}
 }
 
+func TestParse_Network(t *testing.T) {
+	cfg := parse(t, "fallback_profile: hybrid\nprofiles:\n  laptop:\n    network:\n      - { gateway_mac: \"AA:BB:CC:DD:EE:01\" }\n      - { gateway_mac: \"aa:bb:cc:dd:ee:02\", switch_to: server }\n")
+
+	want := []config.Network{{GatewayMAC: "aa:bb:cc:dd:ee:01", SwitchTo: "hybrid"}, {GatewayMAC: "aa:bb:cc:dd:ee:02", SwitchTo: "server"}}
+	if got := cfg.Profiles["laptop"].Network; !reflect.DeepEqual(got, want) {
+		t.Errorf("network = %+v, want %+v", got, want)
+	}
+}
+
 // A switch without a switch_to goes to fallback_profile; one with keeps it.
 func TestParse_SwitchToDefaultsToTheFallback(t *testing.T) {
 	const office = "profiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n    away: { adapter_mac: \"aa:bb:cc:dd:ee:ff\" }\n"
@@ -298,6 +307,10 @@ func TestParse_InvalidValues(t *testing.T) {
 		{"max minutes", "profiles:\n  server:\n    power_cut: { max_minutes: 0 }\n", "power_cut.max_minutes: 0"},
 		{"wake minutes", "profiles:\n  server:\n    power_cut: { wake_every_minutes: 2000 }\n", "wake_every_minutes: 2000"},
 		{"type", "profiles:\n  server:\n    ssh: maybe\n", "cannot unmarshal"},
+		{"network mac", "profiles:\n  laptop:\n    network: [{ gateway_mac: router, switch_to: hybrid }]\n", `profiles.laptop.network[0].gateway_mac: "router" is not a MAC address`},
+		{"network twice", "profiles:\n  laptop:\n    network:\n      - { gateway_mac: \"aa:bb:cc:dd:ee:ff\", switch_to: hybrid }\n      - { gateway_mac: \"AA:BB:CC:DD:EE:FF\", switch_to: server }\n", "profiles.laptop.network[1].gateway_mac: aa:bb:cc:dd:ee:ff is also network[0]"},
+		{"network switch_to", "profiles:\n  laptop:\n    network: [{ gateway_mac: \"aa:bb:cc:dd:ee:ff\", switch_to: travel }]\n", `network[0].switch_to: "travel" is not a profile`},
+		{"network fallback is this profile", "profiles:\n  laptop:\n    network: [{ gateway_mac: \"aa:bb:cc:dd:ee:ff\" }]\n", "network[0].switch_to: missing, and fallback_profile"},
 		{"interval", "watch:\n  interval_seconds: 4\n", "watch.interval_seconds: 4 is not between 5 and 600"},
 		{"interval max", "watch:\n  interval_seconds: 601\n", "watch.interval_seconds: 601"},
 		{"away_checks", "watch:\n  away_checks: 0\n", "watch.away_checks: 0 is not between 1 and 10"},

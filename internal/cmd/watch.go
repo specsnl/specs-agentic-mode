@@ -37,6 +37,7 @@ profile:
   sleeps with a wake-up, and applies the profile again when the power is back;
 - low_battery: on battery below the percentage: switches;
 - switch_back on away or low_battery: switches back once the reason is gone;
+- network: on joining a network, told by its router's MAC address: switches;
 - lid_closed: awake_on_power: disablesleep follows the power source.
 
 After a switch it shows a notification, and sleeps the Mac when the lid is
@@ -119,6 +120,12 @@ func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 
 // Switch applies the profile like `sam use --force`: an automatic switch
 // can't wait for someone to keep a change made by hand.
+func (e watchEnv) Gateways(ctx context.Context) ([]string, error) {
+	gateways, err := mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadGateways(ctx)
+
+	return mac.GatewayMACs(gateways), err
+}
+
 func (e watchEnv) Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
 	w, err := e.d.load(ctx, e.cmd)
 	if err != nil {

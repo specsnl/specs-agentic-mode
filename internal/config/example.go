@@ -12,23 +12,48 @@ import (
 //go:embed example.yml
 var example string
 
-// adapterLine is the line in example.yml that Annotated fills in.
-const adapterLine = `      adapter_mac: ""` + "\n"
+// adapterLine and gatewayLine are the lines in example.yml that Annotated
+// fills in.
+const (
+	adapterLine = `      adapter_mac: ""` + "\n"
+	gatewayLine = `    #     gateway_mac: "00:00:5e:00:53:01"` + "\n"
+)
 
 const minimalHeader = `# The keys left out keep their defaults: ` + "`sam config show`" + ` prints them,
 # and ` + "`sam config init --full`" + ` writes them all with what they do.
 `
 
 // Annotated returns the annotated config with adapterMAC as server's
-// away.adapter_mac, and notes as comments above it.
-func Annotated(adapterMAC string, notes []string) []byte {
-	return []byte(strings.Replace(example, adapterLine, adapter(adapterMAC, notes), 1))
+// away.adapter_mac, and notes as comments above it. A gatewayMAC, the router
+// of the network the Mac is on, goes into laptop's commented-out network.
+func Annotated(adapterMAC string, notes []string, gatewayMAC string) []byte {
+	out := strings.Replace(example, adapterLine, adapter(adapterMAC, notes), 1)
+
+	if gatewayMAC != "" {
+		out = strings.Replace(out, gatewayLine,
+			fmt.Sprintf("    #     gateway_mac: %q # the network the Mac is on now\n", gatewayMAC), 1)
+	}
+
+	return []byte(out)
 }
 
 // Minimal returns the smallest config: only server's away.adapter_mac, with
-// notes as comments above it.
-func Minimal(adapterMAC string, notes []string) []byte {
-	return []byte(minimalHeader + "profiles:\n  server:\n    away:\n" + adapter(adapterMAC, notes))
+// notes as comments above it. A gatewayMAC, the router of the network the Mac
+// is on, adds a commented-out network for laptop.
+func Minimal(adapterMAC string, notes []string, gatewayMAC string) []byte {
+	out := minimalHeader + "profiles:\n  server:\n    away:\n" + adapter(adapterMAC, notes)
+
+	if gatewayMAC != "" {
+		out += fmt.Sprintf(`  # The network the Mac is on now: uncomment to switch from laptop to hybrid
+  # whenever the Mac joins it.
+  # laptop:
+  #   network:
+  #     - gateway_mac: %q
+  #       switch_to: hybrid
+`, gatewayMAC)
+	}
+
+	return []byte(out)
 }
 
 func adapter(mac string, notes []string) string {
