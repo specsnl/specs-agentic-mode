@@ -101,7 +101,9 @@ func (w *cancelOnWrite) Write(p []byte) (int, error) {
 func (w *cancelOnWrite) String() string { return w.buf.String() }
 
 func TestExecRunner_CancelStopsGently(t *testing.T) {
-	const script = `trap 'echo stopped; exit 0' TERM INT; echo ready; while :; do sleep 0.1; done`
+	// wait, unlike a foreground sleep, returns as soon as a trapped signal
+	// arrives, so the trap runs at once however slow the runner is.
+	const script = `trap 'kill $!; echo stopped; exit 0' TERM INT; echo ready; sleep 5 >/dev/null & wait`
 
 	for _, tc := range []struct {
 		name  string
@@ -123,7 +125,7 @@ func TestExecRunner_CancelStopsGently(t *testing.T) {
 			defer failsafe.Stop()
 
 			stdout := &cancelOnWrite{cancel: cancel, cause: tc.cause}
-			r := infra.ExecRunner{Stdout: stdout, Grace: 300 * time.Millisecond}
+			r := infra.ExecRunner{Stdout: stdout, Grace: time.Second}
 
 			if err := r.Run(ctx, infra.Command{Name: "sh", Args: []string{"-c", script}}); err == nil {
 				t.Error("want an error for a cancelled context")
