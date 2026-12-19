@@ -167,27 +167,31 @@ The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The
 names in the bash, zsh and fish scripts. bash and zsh load the one script for both names; fish loads a completion by
 command name, so the cask generates the fish script a second time as `sam.fish`.
 
-Homebrew quarantines what a cask downloads, and runs the binary to write the completions before any postflight. The
-release binaries are unsigned, so Gatekeeper would kill it there: the cask removes the quarantine in a preflight, which
-runs right after the archive is unpacked.
+Homebrew quarantines what a cask downloads, so macOS's Gatekeeper checks the binary the first time it runs, also when
+Homebrew runs it to write the completions, before any postflight. A release therefore signs the darwin binaries with
+the specsnl Developer ID and has Apple notarize them (goreleaser's `notarize`, with quill on the Linux runner). It fails
+without the signing secrets, so an unsigned binary never ships; `task release:dry-run` builds unsigned. The cask
+leaves the quarantine alone, so Gatekeeper checks every install. The release candidates before signing removed it in
+a preflight instead.
 
 ## Decisions
 
-| Decision                                                    | Why                                                                                    |
-|-------------------------------------------------------------|----------------------------------------------------------------------------------------|
-| Profiles in a config, not fixed modes                       | What a Mac should do differs per person, per Mac and per place                         |
-| A profile builds on the base                                | `laptop: {}` restores the Mac exactly, and a profile only says what it changes         |
-| The base is saved once and changed only by `base save`      | The Mac's own settings can't be lost by a second `install` or a switch                 |
-| Read `pmset -g custom`, not `pmset -g`                      | `pmset -g` shows only the active power source and mixes in notes                       |
-| A root helper with fixed arguments behind a sudoers rule    | Switching can't ask for a password; the rule grants only what the helper accepts       |
-| The helper in `/usr/local/libexec`, not the Homebrew binary | The user can replace the Homebrew binary; a root-owned path they can't                 |
-| Write only the `pmset` values that differ                   | Fewer writes, and a re-applied profile touches nothing that's already right            |
-| Refuse to switch over a difference unless `--force`         | A change made by hand is never lost unseen                                             |
-| Refuse to cut off the SSH session that runs `use`           | A switch over the VPN must not lock the user out                                       |
-| Plugins in `~/.claude/settings.json`, not `--settings`      | Every way of starting Claude Code reads it, without a wrapper or a flag                |
-| A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                |
-| A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper |
-| One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`    |
+| Decision                                                    | Why                                                                                     |
+|-------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| Profiles in a config, not fixed modes                       | What a Mac should do differs per person, per Mac and per place                          |
+| A profile builds on the base                                | `laptop: {}` restores the Mac exactly, and a profile only says what it changes          |
+| The base is saved once and changed only by `base save`      | The Mac's own settings can't be lost by a second `install` or a switch                  |
+| Read `pmset -g custom`, not `pmset -g`                      | `pmset -g` shows only the active power source and mixes in notes                        |
+| A root helper with fixed arguments behind a sudoers rule    | Switching can't ask for a password; the rule grants only what the helper accepts        |
+| The helper in `/usr/local/libexec`, not the Homebrew binary | The user can replace the Homebrew binary; a root-owned path they can't                  |
+| Write only the `pmset` values that differ                   | Fewer writes, and a re-applied profile touches nothing that's already right             |
+| Refuse to switch over a difference unless `--force`         | A change made by hand is never lost unseen                                              |
+| Refuse to cut off the SSH session that runs `use`           | A switch over the VPN must not lock the user out                                        |
+| Plugins in `~/.claude/settings.json`, not `--settings`      | Every way of starting Claude Code reads it, without a wrapper or a flag                 |
+| A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                 |
+| A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper  |
+| One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`     |
+| Sign and notarize, not strip the quarantine in the cask     | Only a notarized binary passes Gatekeeper, and stripping the quarantine skips its check |
 
 ## CLI
 
