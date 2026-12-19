@@ -55,6 +55,7 @@ homebrew_casks:
     # target:, and Homebrew allows several binary lines for one file.
     custom_block: |
       binary "specs-agentic-mode", target: "sam"
+      generate_completions_from_executable "specs-agentic-mode", "completion", base_name: "sam", shells: [:fish]
     hooks:
       post:
         install_steps: |
