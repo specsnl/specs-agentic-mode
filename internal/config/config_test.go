@@ -197,6 +197,34 @@ func TestParse_WatchMergesPerKey(t *testing.T) {
 	}
 }
 
+// A switch without a switch_to goes to fallback_profile; one with keeps it.
+func TestParse_SwitchToDefaultsToTheFallback(t *testing.T) {
+	const office = "profiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n    away: { adapter_mac: \"aa:bb:cc:dd:ee:ff\" }\n"
+
+	tests := []struct {
+		name, yaml, want string
+	}{
+		{"default fallback", office, "laptop"},
+		{"own fallback", "fallback_profile: hybrid\n" + office, "hybrid"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := parse(t, tt.yaml)
+
+			p := cfg.Profiles["office"]
+			if p.LowBattery.SwitchTo != tt.want || p.Away.SwitchTo != tt.want {
+				t.Errorf("switch_to = %q and %q, want %q", p.LowBattery.SwitchTo, p.Away.SwitchTo, tt.want)
+			}
+
+			// The defaults name laptop themselves, whatever the fallback.
+			if got := cfg.Profiles["hybrid"].LowBattery.SwitchTo; got != "laptop" {
+				t.Errorf("hybrid's switch_to = %q, want laptop", got)
+			}
+		})
+	}
+}
+
 func TestParse_NullTurnsASwitchOff(t *testing.T) {
 	cfg := parse(t, "profiles:\n  server:\n    power_cut: null\n    claude:\n      disable_plugins: []\n")
 
@@ -264,7 +292,8 @@ func TestParse_InvalidValues(t *testing.T) {
 		{"mac", "profiles:\n  server:\n    away: { adapter_mac: aa-bb }\n", `"aa-bb" is not a MAC address`},
 		{"switch_to missing", "profiles:\n  server:\n    away: { switch_to: travel }\n", `away.switch_to: "travel" is not a profile`},
 		{"switch_to self", "profiles:\n  hybrid:\n    low_battery: { switch_to: hybrid }\n", `"hybrid" is this profile`},
-		{"switch_to empty", "profiles:\n  laptop:\n    low_battery: { min_battery_percent: 10 }\n", "low_battery.switch_to: missing"},
+		{"switch_to empty, fallback is this profile", "profiles:\n  laptop:\n    low_battery: { min_battery_percent: 10 }\n", "low_battery.switch_to: missing, and fallback_profile, where a switch goes without one, is this profile"},
+		{"away switch_to empty, fallback is this profile", "fallback_profile: travel\nprofiles:\n  travel:\n    away: { adapter_mac: \"aa:bb:cc:dd:ee:ff\" }\n", "profiles.travel.away.switch_to: missing, and fallback_profile"},
 		{"percent", "profiles:\n  hybrid:\n    low_battery: { min_battery_percent: 100 }\n", "min_battery_percent: 100"},
 		{"max minutes", "profiles:\n  server:\n    power_cut: { max_minutes: 0 }\n", "power_cut.max_minutes: 0"},
 		{"wake minutes", "profiles:\n  server:\n    power_cut: { wake_every_minutes: 2000 }\n", "wake_every_minutes: 2000"},

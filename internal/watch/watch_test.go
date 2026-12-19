@@ -358,6 +358,20 @@ func TestLowBattery(t *testing.T) {
 
 // hybrid's disablesleep follows the power source, and the Mac sleeps when it
 // goes to battery with the lid closed.
+// A switch without a switch_to goes to fallback_profile.
+func TestLowBattery_ToTheFallback(t *testing.T) {
+	e := newEnv(t, "fallback_profile: hybrid\nprofiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n", "office")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(49)
+
+	check(t, w, e,
+		"switch hybrid",
+		"notify Switched to hybrid: the battery is below 50%.",
+	)
+}
+
 func TestAwakeOnPower(t *testing.T) {
 	e := newEnv(t, "", "hybrid")
 	w, _, _ := newWatcher(e)

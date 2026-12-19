@@ -148,3 +148,32 @@ func TestStatus_InvalidConfig(t *testing.T) {
 		t.Errorf("status with an invalid config = %v, want the config error", err)
 	}
 }
+
+// A switch without a switch_to shows where it goes: fallback_profile.
+func TestStatus_SwitchToTheFallback(t *testing.T) {
+	h := newHarness(t)
+	h.writeConfig("fallback_profile: hybrid\nprofiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n")
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "office"); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, _, err := h.run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(stdout, "low_battery:  to hybrid below 50%") {
+		t.Errorf("status doesn't show the fallback:\n%s", stdout)
+	}
+
+	shown, _, err := h.run("config", "show")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(shown, "      switch_to: hybrid\n") {
+		t.Errorf("config show doesn't show the fallback:\n%s", shown)
+	}
+}
