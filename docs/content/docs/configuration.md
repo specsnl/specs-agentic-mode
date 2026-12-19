@@ -11,34 +11,77 @@ Without a file the defaults below apply. A file is merged with them per profile 
 defaults don't have starts empty, which is the base. An unknown key is an error, with its line, so a typo never
 passes as a setting that does nothing. Every command reads the file, so a mistake shows up on the next one.
 
+## Write it: `sam config`
+
+| Command                  | Does                                                                                                             |
+|--------------------------|------------------------------------------------------------------------------------------------------------------|
+| `sam config init`        | Writes the file with only `server`'s `away.adapter_mac`, set to the cabled network adapter that is connected now |
+| `sam config init --full` | Writes every key at its default instead, with what it does and which values it takes: the file below             |
+| `sam config show`        | Prints the config sam uses, the file merged with the defaults; `--json` as JSON                                  |
+| `sam config path`        | Prints where the file is, or goes                                                                                |
+
+`init` leaves an existing file alone; `--force` overwrites it. It takes the adapter from `networksetup
+-listallhardwareports`, without Wi-Fi, Bluetooth, Thunderbolt, bridges and virtual adapters, and with a link in
+`ifconfig`. With none or more than one, `adapter_mac` stays empty, and a comment in the file lists the adapters.
+
 ## The defaults
 
 ```yaml
+# The specs-agentic-mode config, with every key at its default. A key left out
+# keeps its default, so the file only needs what differs from it; `sam config
+# show` prints the result.
+
+# Where the automatic switches go unless they say otherwise, and the active
+# profile after `sam install`.
 fallback_profile: laptop
+
+# A profile name is lowercase letters, digits and dashes, starting with a
+# letter. A profile the defaults don't have starts empty: the base, the Mac's
+# own settings that `sam install` saved. Every key works in every profile.
 profiles:
   server:
+    # Shown by `sam profiles` and `sam status`.
     description: At home on ethernet and power, reachable from anywhere
+    # base; never; never_on_power (battery keeps the base's).
     idle_sleep: never
+    # base; awake; awake_on_power; awake_on_power_with_display, macOS's own
+    # clamshell mode: awake on power with an external display.
     lid_closed: awake
-    display_sleep_minutes: { power: 5, battery: 5 }
+    # 0 (never) to 1440 per power source; one left out is the base's.
+    display_sleep_minutes:
+      power: 5
+      battery: 5
+    # Remote Login: true or false; left out is the base's.
     ssh: true
+    # Claude Code plugins: name@marketplace, or a bare name for that plugin in
+    # every marketplace it's installed from.
     claude:
       disable_plugins: [crit]
+      # enable_plugins: []
+    # On battery, with the cabled adapter gone twice in a row: the Mac was taken
+    # along, so switch to switch_to. null turns an automatic switch off.
     away:
+      # The cabled adapter's MAC address; empty turns away off.
       adapter_mac: ""
       switch_to: laptop
+    # On battery with the adapter still there: keep running, and sleep after
+    # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
+    # up every wake_every_minutes (1 to 1440) to check for power.
     power_cut:
       max_minutes: 240
       min_battery_percent: 20
       wake_every_minutes: 30
+
   hybrid:
     description: At the office, controllable from your phone
     idle_sleep: never
     lid_closed: awake_on_power
     ssh: true
+    # On battery, below min_battery_percent (1 to 99): switch to switch_to.
     low_battery:
       min_battery_percent: 20
       switch_to: laptop
+
   laptop:
     description: The power settings this Mac had before sam
 ```

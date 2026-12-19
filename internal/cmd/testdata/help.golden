@@ -7,6 +7,7 @@ Usage:
 Available Commands:
   base        Manage the base, the Mac's own settings every profile builds on
   completion  Print the shell completion script, for specs-agentic-mode and sam
+  config      Write, show and locate the config file
   help        Help about any command
   install     Save the base, and install the root helper, its sudoers rule and the watcher
   profiles    List the profiles, and which one is active

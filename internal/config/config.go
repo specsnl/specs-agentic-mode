@@ -38,19 +38,22 @@ var (
 
 	// ErrUnknownProfile is a profile name the config doesn't define.
 	ErrUnknownProfile = errors.New("unknown profile")
+
+	// ErrExists is a config file that a write would overwrite.
+	ErrExists = errors.New("the config file exists")
 )
 
 // Config is a decoded config file, merged with the defaults.
 type Config struct {
 	// FallbackProfile is where automatic switches go unless a trigger says
 	// otherwise, and the active profile after install.
-	FallbackProfile string `yaml:"fallback_profile"`
+	FallbackProfile string `yaml:"fallback_profile" json:"fallback_profile"`
 
-	Profiles map[string]*Profile `yaml:"profiles"`
+	Profiles map[string]*Profile `yaml:"profiles" json:"profiles"`
 
 	// Path is the file the Config was read from, for messages; empty when no
 	// file was found and the Config is the defaults.
-	Path string `yaml:"-"`
+	Path string `yaml:"-" json:"-"`
 }
 
 // Profile returns the named profile, or ErrUnknownProfile.
@@ -87,7 +90,7 @@ func Load(getenv xdg.Getenv) (Config, error) {
 // LoadFrom loads the config file in dir, and returns the defaults when it has
 // none.
 func LoadFrom(dir string) (Config, error) {
-	path, err := findIn(dir)
+	path, err := Find(dir)
 	if err != nil {
 		return Config{}, err
 	}
@@ -182,8 +185,8 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
-// findIn returns the config file in dir, or "" when it has none.
-func findIn(dir string) (string, error) {
+// Find returns the config file in dir, or "" when it has none.
+func Find(dir string) (string, error) {
 	var found []string
 
 	for _, name := range FileNames {

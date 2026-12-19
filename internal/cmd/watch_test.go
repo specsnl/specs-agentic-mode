@@ -22,12 +22,13 @@ func TestWatch(t *testing.T) {
 
 	checks := make(chan struct{}, 10)
 
-	h.mac.Other = func(c infratest.Call) ([]byte, error) {
+	handle := h.runner.Handle
+	h.runner.Handle = func(c infratest.Call) ([]byte, error) {
 		if c.Command.Name == mac.Ifconfig {
 			checks <- struct{}{}
 		}
 
-		return h.root(c)
+		return handle(c)
 	}
 
 	h.stream = func(ctx context.Context, c infra.Command, line func(string)) error {

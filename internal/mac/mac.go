@@ -332,3 +332,126 @@ func (r Reader) ReadAdapters(ctx context.Context) ([]string, error) {
 
 	return ParseEther(out), nil
 }
+
+// Networksetup is networksetup, by absolute path.
+const Networksetup = "/usr/sbin/networksetup"
+
+// Port is a hardware port as `networksetup -listallhardwareports` lists it.
+type Port struct {
+	Name   string `json:"name"`
+	Device string `json:"device"`
+	// MAC is in lowercase; empty for a port without one.
+	MAC string `json:"mac"`
+}
+
+// Adapter is a cabled network adapter, and whether it has a link now.
+type Adapter struct {
+	Port
+
+	Active bool `json:"active"`
+}
+
+var (
+	portLine   = regexp.MustCompile(`^(Hardware Port|Device|Ethernet Address): (.*)$`)
+	macAddress = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+	ifaceLine  = regexp.MustCompile(`^(\S+): flags=`)
+)
+
+// ParseHardwarePorts returns the ports in `networksetup -listallhardwareports`
+// output.
+func ParseHardwarePorts(out []byte) []Port {
+	var (
+		ports []Port
+		port  *Port
+	)
+
+	for line := range strings.Lines(string(out)) {
+		m := portLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+
+		switch m[1] {
+		case "Hardware Port":
+			ports = append(ports, Port{Name: m[2]})
+			port = &ports[len(ports)-1]
+		case "Device":
+			if port != nil {
+				port.Device = m[2]
+			}
+		case "Ethernet Address":
+			if addr := strings.ToLower(m[2]); port != nil && macAddress.MatchString(addr) {
+				port.MAC = addr
+			}
+		}
+	}
+
+	return ports
+}
+
+// ParseLinks returns the interfaces in `ifconfig` output whose status is
+// active.
+func ParseLinks(out []byte) map[string]bool {
+	links := map[string]bool{}
+
+	var iface string
+
+	for line := range strings.Lines(string(out)) {
+		if m := ifaceLine.FindStringSubmatch(line); m != nil {
+			iface = m[1]
+
+			continue
+		}
+
+		if iface != "" && strings.TrimSpace(line) == "status: active" {
+			links[iface] = true
+		}
+	}
+
+	return links
+}
+
+// Cabled returns the ports that are cabled network adapters: not Wi-Fi,
+// Bluetooth, Thunderbolt or a bridge, and with a globally unique MAC address,
+// since one that is locally administered is a virtual interface. links says
+// which have a link.
+func Cabled(ports []Port, links map[string]bool) []Adapter {
+	var adapters []Adapter
+
+	for _, p := range ports {
+		if p.MAC == "" || locallyAdministered(p.MAC) || strings.HasPrefix(p.Device, "bridge") {
+			continue
+		}
+
+		if slices.ContainsFunc([]string{"Wi-Fi", "AirPort", "Bluetooth", "Thunderbolt"}, func(prefix string) bool {
+			return strings.HasPrefix(p.Name, prefix)
+		}) {
+			continue
+		}
+
+		adapters = append(adapters, Adapter{Port: p, Active: links[p.Device]})
+	}
+
+	return adapters
+}
+
+func locallyAdministered(mac string) bool {
+	first, err := strconv.ParseUint(mac[:2], 16, 8)
+
+	return err == nil && first&0x02 != 0
+}
+
+// ReadCabled returns the cabled network adapters, and which have a link.
+func (r Reader) ReadCabled(ctx context.Context) ([]Adapter, error) {
+	ports, err := r.Runner.Output(ctx, infra.Command{Name: Networksetup, Args: []string{"-listallhardwareports"}})
+	if err != nil {
+		return nil, fmt.Errorf("list the hardware ports: %w", err)
+	}
+
+	ifconfig, err := r.Runner.Output(ctx, infra.Command{Name: Ifconfig})
+	if err != nil {
+		return nil, fmt.Errorf("read the network interfaces: %w", err)
+	}
+
+	return Cabled(ParseHardwarePorts(ports), ParseLinks(ifconfig)), nil
+}

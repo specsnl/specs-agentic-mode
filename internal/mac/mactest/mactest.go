@@ -25,6 +25,10 @@ type Mac struct {
 
 	// Other answers the calls that aren't reads; nil answers them with nothing.
 	Other func(c infratest.Call) ([]byte, error)
+
+	// Ports are the hardware ports networksetup lists and ifconfig shows, with
+	// a link when Active; set it before the run.
+	Ports []mac.Adapter
 }
 
 // New returns a fake laptop on power with the lid open, SSH off, and macOS's
@@ -85,6 +89,10 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		}
 
 		return fmt.Appendf(nil, "+-o IOPMrootDomain\n    {\n      \"AppleClamshellState\" = %s\n    }\n", yesNo(st.Lid.Closed)), nil
+	case mac.Networksetup + " -listallhardwareports":
+		return hardwarePorts(m.Ports), nil
+	case mac.Ifconfig:
+		return ifconfig(m.Ports), nil
 	case mac.Launchctl + " print " + mac.SSHService:
 		if !st.Settings.SSH {
 			return nil, infratest.ExitError{Code: 113}
@@ -218,4 +226,31 @@ func yesNo(b bool) string {
 	}
 
 	return "No"
+}
+
+func hardwarePorts(ports []mac.Adapter) []byte {
+	var b strings.Builder
+
+	for _, p := range ports {
+		fmt.Fprintf(&b, "\nHardware Port: %s\nDevice: %s\nEthernet Address: %s\n", p.Name, p.Device, p.MAC)
+	}
+
+	b.WriteString("\nVLAN Configurations\n===================\n")
+
+	return []byte(b.String())
+}
+
+func ifconfig(ports []mac.Adapter) []byte {
+	var b strings.Builder
+
+	for _, p := range ports {
+		status := "inactive"
+		if p.Active {
+			status = "active"
+		}
+
+		fmt.Fprintf(&b, "%s: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\tether %s\n\tstatus: %s\n", p.Device, p.MAC, status)
+	}
+
+	return []byte(b.String())
 }
