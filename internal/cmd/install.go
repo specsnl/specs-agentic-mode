@@ -107,7 +107,7 @@ func (d deps) useFallback(cmd *cobra.Command, w *world) error {
 
 	w.base = &base
 
-	steps, err := d.switchTo(cmd, w, name, p)
+	steps, err := d.switchTo(cmd, w, name, p, nil)
 	if err != nil {
 		return err
 	}

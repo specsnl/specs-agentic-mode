@@ -16,6 +16,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 const flagJSON = "json"
@@ -80,6 +81,10 @@ type statusSwitches struct {
 	Away       *config.Away       `json:"away"`
 	PowerCut   *config.PowerCut   `json:"power_cut"`
 	LowBattery *config.LowBattery `json:"low_battery"`
+
+	// SwitchBack is the automatic switch the watcher undoes once its reason is
+	// gone; nil without one.
+	SwitchBack *state.SwitchBack `json:"switch_back"`
 }
 
 type status struct {
@@ -154,7 +159,7 @@ func (d deps) status(w *world) (status, error) {
 
 	if p := w.current; p != nil {
 		st.Profile.Description = p.Description
-		st.Switches = statusSwitches{Away: p.Away, PowerCut: p.PowerCut, LowBattery: p.LowBattery}
+		st.Switches = statusSwitches{Away: p.Away, PowerCut: p.PowerCut, LowBattery: p.LowBattery, SwitchBack: w.active.SwitchBack}
 
 		if p.Away != nil && p.Away.AdapterMAC == "" {
 			st.Warnings = append(st.Warnings, fmt.Sprintf(
@@ -209,6 +214,11 @@ func writeStatus(out io.Writer, st status) {
 	fmt.Fprintf(tw, "  away:\t%s\n", away(st.Switches.Away))
 	fmt.Fprintf(tw, "  power_cut:\t%s\n", powerCut(st.Switches.PowerCut))
 	fmt.Fprintf(tw, "  low_battery:\t%s\n", lowBattery(st.Switches.LowBattery))
+
+	if b := st.Switches.SwitchBack; b != nil {
+		fmt.Fprintf(tw, "  switch back:\t%s\n", pendingBack(b))
+	}
+
 	tw.Flush() //nolint:errcheck,gosec // as fmt.Fprint
 
 	fmt.Fprintln(out)
@@ -312,8 +322,24 @@ func away(a *config.Away) string {
 	case a.AdapterMAC == "":
 		return "off: no adapter_mac"
 	default:
-		return fmt.Sprintf("to %s when on battery and %s is gone", a.SwitchTo, a.AdapterMAC)
+		return fmt.Sprintf("to %s when on battery and %s is gone%s", a.SwitchTo, a.AdapterMAC, andBack(a.SwitchBack))
 	}
+}
+
+func andBack(on bool) string {
+	if on {
+		return ", and back"
+	}
+
+	return ""
+}
+
+func pendingBack(b *state.SwitchBack) string {
+	if b.Reason == state.ReasonAway {
+		return fmt.Sprintf("to %s once on power with its adapter", b.To)
+	}
+
+	return fmt.Sprintf("to %s once on power", b.To)
 }
 
 func powerCut(p *config.PowerCut) string {
@@ -330,5 +356,5 @@ func lowBattery(l *config.LowBattery) string {
 		return "off"
 	}
 
-	return fmt.Sprintf("to %s below %d%%", l.SwitchTo, l.MinBatteryPercent)
+	return fmt.Sprintf("to %s below %d%%%s", l.SwitchTo, l.MinBatteryPercent, andBack(l.SwitchBack))
 }

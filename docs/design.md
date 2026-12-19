@@ -144,7 +144,10 @@ the next one). It acts on the active profile's `away`, `power_cut` and `low_batt
 
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
-like `sam use --force`: nobody is there to keep a change made by hand. The logic is in `internal/watch` behind an
+like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
+`low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:
+on power with the adapter after `away`, on power after `low_battery`. The state file, not the watcher's memory, holds
+it, so a restart keeps it, and a `use` by hand, which saves a new `Active`, drops it. The logic is in `internal/watch` behind an
 `Env`, so the tests drive it with a fake Mac and a fake clock.
 
 ## The Herdr mod

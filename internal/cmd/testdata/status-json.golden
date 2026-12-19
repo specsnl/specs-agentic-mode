@@ -65,7 +65,8 @@
     "low_battery": {
       "min_battery_percent": 20,
       "switch_to": "laptop"
-    }
+    },
+    "switch_back": null
   },
   "differences": [
     {

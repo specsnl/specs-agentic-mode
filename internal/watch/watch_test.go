@@ -26,6 +26,7 @@ type env struct {
 	cfg      config.Config
 	base     mac.Settings
 	active   string
+	back     *state.SwitchBack
 	live     mac.State
 	adapters []string
 
@@ -57,7 +58,7 @@ func (e *env) apply(name string) mac.Settings {
 
 func (e *env) Load(context.Context) (watch.Snapshot, error) {
 	p := e.cfg.Profiles[e.active]
-	a := &state.Active{Profile: e.active, Hash: p.Hash(), Applied: p.Settings()}
+	a := &state.Active{Profile: e.active, Hash: p.Hash(), Applied: p.Settings(), SwitchBack: e.back}
 
 	return watch.Snapshot{
 		Config: e.cfg, Active: a, Live: e.live,
@@ -67,8 +68,14 @@ func (e *env) Load(context.Context) (watch.Snapshot, error) {
 
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
 
-func (e *env) Switch(_ context.Context, name string) (mac.Settings, error) {
-	e.calls = append(e.calls, "switch "+name)
+func (e *env) Switch(_ context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
+	call := "switch " + name
+	if back != nil {
+		call += fmt.Sprintf(", back to %s after %s", back.To, back.Reason)
+	}
+
+	e.calls = append(e.calls, call)
+	e.back = back
 
 	return e.apply(name), nil
 }
@@ -358,6 +365,135 @@ func TestLowBattery(t *testing.T) {
 
 // hybrid's disablesleep follows the power source, and the Mac sleeps when it
 // goes to battery with the lid closed.
+const serverSwitchesBack = "profiles:\n  server:\n    away: { adapter_mac: \"" + adapter + "\", switch_back: true }\n"
+
+// Taken along and brought back: away switches to laptop, and back to server
+// once the Mac is on power with its adapter, at away_checks checks in a row.
+func TestSwitchBack_Away(t *testing.T) {
+	e := newEnv(t, serverSwitchesBack, "server")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.adapters = nil
+
+	check(t, w, e)
+	check(t, w, e,
+		"switch laptop, back to server after away",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+	)
+
+	// Power alone isn't home: the adapter stays at the desk.
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e)
+	check(t, w, e)
+
+	e.adapters = []string{adapter}
+
+	check(t, w, e)
+	check(t, w, e,
+		"switch server",
+		"notify Switched to server: back on power with its adapter.",
+	)
+
+	if e.back != nil {
+		t.Errorf("the switch back is still pending: %+v", e.back)
+	}
+}
+
+// The adapter without power: a power cut at home, not back at the desk.
+func TestSwitchBack_AwayNeedsPower(t *testing.T) {
+	e := newEnv(t, serverSwitchesBack, "laptop")
+	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonAway}
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+
+	check(t, w, e)
+	check(t, w, e)
+	check(t, w, e)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+}
+
+// The switch back is in the state, so a restarted watcher still does it.
+func TestSwitchBack_AfterARestart(t *testing.T) {
+	e := newEnv(t, serverSwitchesBack, "laptop")
+	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonAway}
+
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+	check(t, w, e,
+		"switch server",
+		"notify Switched to server: back on power with its adapter.",
+	)
+}
+
+// A use by hand saves the active profile without the switch back.
+func TestSwitchBack_DroppedByUse(t *testing.T) {
+	e := newEnv(t, serverSwitchesBack, "laptop")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+	check(t, w, e)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+}
+
+func TestSwitchBack_LowBattery(t *testing.T) {
+	e := newEnv(t, "profiles:\n  hybrid:\n    low_battery: { switch_back: true }\n", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(19)
+
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"switch laptop, back to hybrid after low_battery",
+		"notify Switched to laptop: the battery is below 20%.",
+	)
+
+	check(t, w, e)
+
+	// On power: back at once, whatever the battery.
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e,
+		"switch hybrid",
+		"notify Switched to hybrid: back on power.",
+	)
+}
+
+// Without switch_back, nothing switches back.
+func TestSwitchBack_Off(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(19)
+
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"switch laptop",
+		"notify Switched to laptop: the battery is below 20%.",
+	)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+}
+
 // A switch without a switch_to goes to fallback_profile.
 func TestLowBattery_ToTheFallback(t *testing.T) {
 	e := newEnv(t, "fallback_profile: hybrid\nprofiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n", "office")

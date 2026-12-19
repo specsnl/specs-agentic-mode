@@ -81,6 +81,9 @@ type Away struct {
 
 	// SwitchTo is the profile to switch to; empty is fallback_profile.
 	SwitchTo string `yaml:"switch_to" json:"switch_to"`
+
+	// SwitchBack switches back once the Mac is on power with its adapter again.
+	SwitchBack bool `yaml:"switch_back,omitempty" json:"switch_back,omitempty"`
 }
 
 // PowerCut keeps the Mac running on battery while the adapter is still there,
@@ -97,6 +100,9 @@ type LowBattery struct {
 
 	// SwitchTo is the profile to switch to; empty is fallback_profile.
 	SwitchTo string `yaml:"switch_to" json:"switch_to"`
+
+	// SwitchBack switches back once the Mac is on power again.
+	SwitchBack bool `yaml:"switch_back,omitempty" json:"switch_back,omitempty"`
 }
 
 // Settings is the part of a profile that `use` applies: what its Hash covers.

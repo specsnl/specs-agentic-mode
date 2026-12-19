@@ -45,6 +45,8 @@ profiles:
       adapter_mac: ""
       # Another profile; left out, fallback_profile.
       switch_to: laptop
+      # Switch back once the Mac is on power with its adapter again.
+      switch_back: false
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
     # up every wake_every_minutes (1 to 1440) to check for power.
@@ -63,6 +65,8 @@ profiles:
     low_battery:
       min_battery_percent: 20
       switch_to: laptop
+      # Switch back once the Mac is on power again.
+      switch_back: false
 
   laptop:
     description: The power settings this Mac had before sam
