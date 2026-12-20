@@ -1,6 +1,6 @@
 // Agentic mode: shows the active sam profile at the bottom of the window,
-// warns when the live settings differ from it or when Claude Code sessions
-// from before the last switch still run, and switches profiles from the
+// warns when the live settings differ from it, marks Claude Code sessions that
+// still run with the plugins from before a switch, and switches profiles from the
 // command palette ("Profile: <name>") or from a click on the bar.
 //
 // Everything goes through the specs-agentic-mode CLI: `profiles --json`,
@@ -10,13 +10,34 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
   exec, hc, agents, theme, notify, openOverlay, closeOverlay, props, nextCommand,
-  checking, appHome, readTextFile, writeTextFile, window, shared, setShared,
+  checking, appHome, readTextFile, writeTextFile, window, shared, setShared, run,
 } from "herdr";
 
 const SAM = "specs-agentic-mode";
 const MOD = "agentic-mode";
 const STATE = "agentic-mode/state";
 const REFRESH_MS = 30000;
+const MENU_WIDTH = 380;
+const MENU_PAD = 6;
+const MENU_ROW = 44;
+const MENU_NOTE = 44;
+
+function staleText(n) {
+  return n === 1
+    ? "1 Claude session started before the switch changed its plugins: run /reload-plugins or restart it"
+    : `${n} Claude sessions started before the switch changed their plugins: run /reload-plugins or restart them`;
+}
+
+// A popup is 260px high unless told otherwise, and opens downward from the
+// pointer, past the bottom of the window from a bar there. Size it to the
+// profiles and open it above the label that was clicked (anchor: its bounds).
+function openMenu(anchor) {
+  const s = shared(STATE) ?? {};
+  const count = Math.max(1, (s.profiles ?? []).length);
+  const height = 2 * MENU_PAD + count * MENU_ROW + ((s.stale ?? []).length > 0 ? MENU_NOTE : 0);
+  const at = anchor ? { x: anchor.x, y: Math.max(8, anchor.y - height - 6) } : undefined;
+  openOverlay({ mod: MOD, props: { menu: true }, kind: "popup", width: MENU_WIDTH, height, at });
+}
 
 // "[[dd-]hh:]mm:ss", as ps prints etime, in seconds.
 function seconds(etime) {
@@ -77,15 +98,30 @@ async function syncPalette(profiles) {
 }
 
 // Reads sam's status and profiles, and which Claude sessions started before the
-// last switch, into the shared state the bar and its menu draw from.
+// last switch that changed their plugins, into the shared state the bar and its
+// menu draw from.
 async function load(cache) {
   try {
     const [status, profiles] = await Promise.all([sam(["status", "--json"]), sam(["profiles", "--json"])]);
     const st = JSON.parse(status);
     const list = JSON.parse(profiles);
-    const since = Date.parse(st.profile?.since ?? "");
-    const starts = await claudeStarts(cache);
-    const stale = Number.isNaN(since) ? [] : Object.keys(starts).filter((address) => starts[address].ms < since);
+    const prev = shared(STATE) ?? {};
+    const since = st.profile?.since ?? null;
+    const plugins = JSON.stringify(st.claude_plugins ?? null);
+
+    // Only a switch that changed the Claude Code plugins leaves sessions behind.
+    // A switch the bar sees for the first time counts as one when the profile
+    // sets plugins at all.
+    let pluginsChangedAt = prev.pluginsChangedAt ?? null;
+    if (!("seenSince" in prev)) pluginsChangedAt = plugins === "null" ? null : since;
+    else if (since !== prev.seenSince && plugins !== prev.seenPlugins) pluginsChangedAt = since;
+
+    const changed = Date.parse(pluginsChangedAt ?? "");
+    let stale = [];
+    if (!Number.isNaN(changed)) {
+      const starts = await claudeStarts(cache);
+      stale = Object.keys(starts).filter((address) => starts[address].ms < changed);
+    }
 
     setShared(STATE, {
       installed: st.installed,
@@ -93,16 +129,21 @@ async function load(cache) {
       profiles: list,
       differences: st.differences.length,
       warnings: st.warnings,
+      seenSince: since,
+      seenPlugins: plugins,
+      pluginsChangedAt,
       stale,
+      switching: null,
       error: null,
     });
     await syncPalette(list);
   } catch (e) {
-    setShared(STATE, { ...(shared(STATE) ?? {}), error: String(e.message ?? e) });
+    setShared(STATE, { ...(shared(STATE) ?? {}), switching: null, error: String(e.message ?? e) });
   }
 }
 
 async function use(name, cache) {
+  setShared(STATE, { ...(shared(STATE) ?? {}), switching: name });
   try {
     const out = await sam(["use", name]);
     notify({ title: `Profile ${name}`, body: out.trim(), level: "success" });
@@ -124,12 +165,14 @@ export default class AgenticMode extends View {
     });
     cx.spawn(async (cx) => { await load(this.cache); cx.notify(); });
 
-    // "agentic-mode.use-<profile>" from the palette.
+    // "agentic-mode.use-<profile>" from the palette and the menu, and "agentic-mode.menu".
+    // The bar switches, not the menu: closing the menu would cancel its refresh.
     cx.spawn(async (cx) => {
       for (;;) {
-        const command = await nextCommand();
-        const name = command.replace(`${MOD}.`, "").replace(/^use-/, "");
-        if (name !== command && name !== "") await use(name, this.cache);
+        const command = (await nextCommand()).replace(`${MOD}.`, "");
+        const name = command.replace(/^use-/, "");
+        if (command === "menu") openMenu(this.anchor);
+        else if (name !== command && name !== "") await use(name, this.cache);
         cx.notify();
       }
     });
@@ -143,24 +186,27 @@ export default class AgenticMode extends View {
     const t = theme();
     const s = shared(STATE) ?? {};
     const warn = (text) => div().text_color(t.blocked).child(text);
+    const stale = (s.stale ?? []).length;
 
     let label = "sam";
-    if (s.error && !s.profile) label = "sam: not available";
-    else if (s.installed === false) label = "sam: not installed";
+    if (s.switching) label = `sam: switching to ${s.switching}…`;
+    else if (s.error && !s.profile) label = "sam: not available";
+    else if (s.installed === false) label = "sam: run sam install";
     else if (s.profile) label = `sam: ${s.profile}`;
+    else if (s.installed) label = "sam: no profile";
 
     return h_flex().id("root").size_full().px(12).gap(12).items_center()
       .bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(h_flex().id("profile").gap(6).items_center().px(6).rounded(4).hover((el) => el.bg(t.hover))
-        .on_click(() => openOverlay({ mod: MOD, props: { menu: true }, kind: "popup", width: 280 }))
-        .child(div().size(7).rounded(4).bg(s.differences > 0 ? t.blocked : t.done))
-        .child(div().text_color(t.foreground).child(label)))
+        .on_mouse_down("left", (e) => { if (e.bounds) this.anchor = e.bounds; })
+        .on_click(() => openMenu(this.anchor))
+        .child(div().size(7).rounded(4).bg(s.switching ? t.working : s.differences > 0 || !s.profile ? t.blocked : t.done))
+        .child(div().text_color(t.foreground).child(label))
+        .when(stale > 0, (el) => el.child(div().text_color(t.dim).tooltip(staleText(stale)).child(`· ↻ ${stale}`))))
       .when(s.differences > 0, (el) => el.child(warn(
         `${s.differences} ${s.differences === 1 ? "setting differs" : "settings differ"}: sam status`)))
-      .when((s.stale ?? []).length > 0, (el) => el.child(warn(
-        `${s.stale.length} Claude ${s.stale.length === 1 ? "session" : "sessions"} from before the switch`)))
       .when((s.warnings ?? []).length > 0, (el) => el.child(div().text_color(t.dim).truncate().child(s.warnings[0])))
-      .when(Boolean(s.error) && Boolean(s.profile), (el) => el.child(div().text_color(t.dim).truncate().child(s.error)))
+      .when(Boolean(s.error), (el) => el.child(div().text_color(t.dim).truncate().child(s.error)))
       .child(div().flex_1());
   }
 
@@ -168,17 +214,21 @@ export default class AgenticMode extends View {
     const t = theme();
     const s = shared(STATE) ?? {};
     const overlay = props()?.overlay;
+    const stale = (s.stale ?? []).length;
 
-    return v_flex().id("menu").p(6).gap(2).bg(t.popover).text_size(13).text_color(t.foreground).children(
-      (s.profiles ?? []).map((p) => h_flex().id(`profile-${p.name}`).gap(8).px(8).py(4).rounded(4)
-        .hover((el) => el.bg(t.hover))
-        .on_click((_e, cx) => {
-          closeOverlay(overlay);
-          cx.spawn(async () => use(p.name, this.cache));
-        })
-        .child(div().w(10).text_color(t.accent).child(p.active ? "●" : ""))
-        .child(v_flex()
-          .child(div().font_semibold().child(p.name))
-          .when(Boolean(p.description), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.description))))));
+    return v_flex().id("menu").size_full().p(MENU_PAD).gap(2).overflow_y_scroll().bg(t.popover).text_size(13)
+      .text_color(t.foreground).children(
+        (s.profiles ?? []).map((p) => h_flex().id(`profile-${p.name}`).w_full().gap(8).px(8).py(4).items_start().rounded(4)
+          .hover((el) => el.bg(t.hover))
+          .on_click(() => {
+            closeOverlay(overlay);
+            run(`${MOD}.use-${p.name}`);
+          })
+          .child(div().w(10).flex_none().text_color(t.accent).child(p.active ? "●" : ""))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().font_semibold().child(p.name))
+            .when(Boolean(p.description), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.description))))))
+      .when(stale > 0, (el) => el.child(div().mt(2).px(8).pt(6).border_t(1).border_color(t.border)
+        .text_size(11.5).text_color(t.dim).child(staleText(stale))));
   }
 }
