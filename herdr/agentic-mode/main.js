@@ -1,6 +1,6 @@
 // Agentic mode: shows the active sam profile at the bottom of the window,
-// warns when the live settings differ from it or when Claude Code sessions
-// from before the last switch still run, and switches profiles from the
+// warns when the live settings differ from it, marks Claude Code sessions that
+// still run with the plugins from before a switch, and switches profiles from the
 // command palette ("Profile: <name>") or from a click on the bar.
 //
 // Everything goes through the specs-agentic-mode CLI: `profiles --json`,
@@ -20,13 +20,21 @@ const REFRESH_MS = 30000;
 const MENU_WIDTH = 380;
 const MENU_PAD = 6;
 const MENU_ROW = 44;
+const MENU_NOTE = 44;
+
+function staleText(n) {
+  return n === 1
+    ? "1 Claude session started before the switch changed its plugins: run /reload-plugins or restart it"
+    : `${n} Claude sessions started before the switch changed their plugins: run /reload-plugins or restart them`;
+}
 
 // A popup is 260px high unless told otherwise, and opens downward from the
 // pointer, past the bottom of the window from a bar there. Size it to the
 // profiles and open it above the label that was clicked (anchor: its bounds).
 function openMenu(anchor) {
-  const count = Math.max(1, (shared(STATE)?.profiles ?? []).length);
-  const height = 2 * MENU_PAD + count * MENU_ROW;
+  const s = shared(STATE) ?? {};
+  const count = Math.max(1, (s.profiles ?? []).length);
+  const height = 2 * MENU_PAD + count * MENU_ROW + ((s.stale ?? []).length > 0 ? MENU_NOTE : 0);
   const at = anchor ? { x: anchor.x, y: Math.max(8, anchor.y - height - 6) } : undefined;
   openOverlay({ mod: MOD, props: { menu: true }, kind: "popup", width: MENU_WIDTH, height, at });
 }
@@ -90,15 +98,30 @@ async function syncPalette(profiles) {
 }
 
 // Reads sam's status and profiles, and which Claude sessions started before the
-// last switch, into the shared state the bar and its menu draw from.
+// last switch that changed their plugins, into the shared state the bar and its
+// menu draw from.
 async function load(cache) {
   try {
     const [status, profiles] = await Promise.all([sam(["status", "--json"]), sam(["profiles", "--json"])]);
     const st = JSON.parse(status);
     const list = JSON.parse(profiles);
-    const since = Date.parse(st.profile?.since ?? "");
-    const starts = await claudeStarts(cache);
-    const stale = Number.isNaN(since) ? [] : Object.keys(starts).filter((address) => starts[address].ms < since);
+    const prev = shared(STATE) ?? {};
+    const since = st.profile?.since ?? null;
+    const plugins = JSON.stringify(st.claude_plugins ?? null);
+
+    // Only a switch that changed the Claude Code plugins leaves sessions behind.
+    // A switch the bar sees for the first time counts as one when the profile
+    // sets plugins at all.
+    let pluginsChangedAt = prev.pluginsChangedAt ?? null;
+    if (!("seenSince" in prev)) pluginsChangedAt = plugins === "null" ? null : since;
+    else if (since !== prev.seenSince && plugins !== prev.seenPlugins) pluginsChangedAt = since;
+
+    const changed = Date.parse(pluginsChangedAt ?? "");
+    let stale = [];
+    if (!Number.isNaN(changed)) {
+      const starts = await claudeStarts(cache);
+      stale = Object.keys(starts).filter((address) => starts[address].ms < changed);
+    }
 
     setShared(STATE, {
       installed: st.installed,
@@ -106,6 +129,9 @@ async function load(cache) {
       profiles: list,
       differences: st.differences.length,
       warnings: st.warnings,
+      seenSince: since,
+      seenPlugins: plugins,
+      pluginsChangedAt,
       stale,
       switching: null,
       error: null,
@@ -160,6 +186,7 @@ export default class AgenticMode extends View {
     const t = theme();
     const s = shared(STATE) ?? {};
     const warn = (text) => div().text_color(t.blocked).child(text);
+    const stale = (s.stale ?? []).length;
 
     let label = "sam";
     if (s.switching) label = `sam: switching to ${s.switching}…`;
@@ -174,11 +201,10 @@ export default class AgenticMode extends View {
         .on_mouse_down("left", (e) => { if (e.bounds) this.anchor = e.bounds; })
         .on_click(() => openMenu(this.anchor))
         .child(div().size(7).rounded(4).bg(s.switching ? t.working : s.differences > 0 || !s.profile ? t.blocked : t.done))
-        .child(div().text_color(t.foreground).child(label)))
+        .child(div().text_color(t.foreground).child(label))
+        .when(stale > 0, (el) => el.child(div().text_color(t.dim).tooltip(staleText(stale)).child(`· ↻ ${stale}`))))
       .when(s.differences > 0, (el) => el.child(warn(
         `${s.differences} ${s.differences === 1 ? "setting differs" : "settings differ"}: sam status`)))
-      .when((s.stale ?? []).length > 0, (el) => el.child(warn(
-        `${s.stale.length} Claude ${s.stale.length === 1 ? "session" : "sessions"} from before the switch`)))
       .when((s.warnings ?? []).length > 0, (el) => el.child(div().text_color(t.dim).truncate().child(s.warnings[0])))
       .when(Boolean(s.error), (el) => el.child(div().text_color(t.dim).truncate().child(s.error)))
       .child(div().flex_1());
@@ -188,6 +214,7 @@ export default class AgenticMode extends View {
     const t = theme();
     const s = shared(STATE) ?? {};
     const overlay = props()?.overlay;
+    const stale = (s.stale ?? []).length;
 
     return v_flex().id("menu").size_full().p(MENU_PAD).gap(2).overflow_y_scroll().bg(t.popover).text_size(13)
       .text_color(t.foreground).children(
@@ -200,6 +227,8 @@ export default class AgenticMode extends View {
           .child(div().w(10).flex_none().text_color(t.accent).child(p.active ? "●" : ""))
           .child(v_flex().flex_1().min_w(0)
             .child(div().font_semibold().child(p.name))
-            .when(Boolean(p.description), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.description))))));
+            .when(Boolean(p.description), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.description))))))
+      .when(stale > 0, (el) => el.child(div().mt(2).px(8).pt(6).border_t(1).border_color(t.border)
+        .text_size(11.5).text_color(t.dim).child(staleText(stale))));
   }
 }

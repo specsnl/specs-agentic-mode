@@ -160,6 +160,9 @@ it can read. Only a router that wasn't there at the previous check counts, and t
 profile. It only runs the CLI (`profiles --json`, `status --json`, `use`), so the CLI stays the one place that
 switches. Herdr's palette entries are static in `mod.json`, so the mod rewrites them when the profiles change.
 `agents()` has no start time, so it takes the Claude session's start from its foreground process (`hc get`, `ps`).
+A session only counts as stale when the switch changed `claude_plugins`: the mod keeps the `since` and
+`claude_plugins` it last saw in Herdr's shared state, which survives a restart, and marks when they changed. A
+profile it sees for the first time counts as a change when it sets plugins at all.
 The menu hands a switch to the bar as the `agentic-mode.use-<profile>` command, as the palette does: Herdr cancels a
 closed popup's tasks, so a switch run from the menu would never refresh the bar.
 

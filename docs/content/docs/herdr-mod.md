@@ -16,9 +16,11 @@ A bar at the bottom of the window:
   error follows it.
 - **The switch in progress**, `sam: switching to laptop…`, until `sam use` is done.
 - **A warning when the live settings differ** from the active profile: `2 settings differ: sam status`.
-- **A warning when Claude Code sessions from before the last switch are still running**: they keep the plugins they
-  started with until `/reload-plugins` or a restart. The mod finds when each Claude agent's session started from its
-  process, so it can't tell a session that ran `/reload-plugins`.
+- **A mark when Claude Code sessions still run with the plugins from before a switch**: `sam: laptop · ↻ 1`, in dim
+  text. They keep the plugins they started with until `/reload-plugins` or a restart; hover the mark, or open the
+  menu, for the full sentence. It only shows after a switch that changed the Claude Code plugins, so not for profiles
+  that leave them to your own settings. The mod finds when each Claude agent's session started from its process, so
+  it can't tell a session that ran `/reload-plugins`.
 - The first warning of `sam status`, such as a missing `adapter_mac`.
 
 It checks every 30 seconds while the window is visible, and right after a switch.
