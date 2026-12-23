@@ -166,6 +166,12 @@ profile it sees for the first time counts as a change when it sets plugins at al
 The menu hands a switch to the bar as the `agentic-mode.use-<profile>` command, as the palette does: Herdr cancels a
 closed popup's tasks, so a switch run from the menu would never refresh the bar.
 
+The bar also shows the profile of the machine the focused terminal runs on, when that isn't this Mac. It takes the
+machine from the terminal's address (`mcmac/t7`), not from the space, since that is the terminal being looked at. It
+runs `status --json` there through Herdr's `exec`, apart from the local read, so an unreachable machine doesn't hold up
+this Mac's profile. It never switches another machine: `use` recognises SSH by `SSH_CONNECTION`, which a program that
+Herdr's core starts there may not have, so the check that keeps a switch from cutting off the connection may not work.
+
 ## The alias
 
 The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both
