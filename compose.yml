@@ -109,7 +109,7 @@ services:
     profiles: ["docs"]
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://github.com/gohugoio/hugo/pkgs/container/hugo
-    # Keep in step with hugo-version in .github/workflows/docs.yml.
+    # .github/workflows/docs.yml takes its Hugo version from this tag.
     image: ghcr.io/gohugoio/hugo:v0.173.1
     working_dir: /src/docs
     environment:
