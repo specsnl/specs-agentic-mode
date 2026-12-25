@@ -117,7 +117,9 @@ variable disables a plugin. Running sessions pick the change up on `/reload-plug
 
 sam edits the file in place: only the entries a profile sets change, and the rest of the file, its order,
 indentation and mode, stays as it is; a symlink is followed, so a dotfiles link stays a link. A file that isn't valid
-JSON is never written; the switch still happens, with a warning.
+JSON is never written; the switch still happens, with a warning. An `installed_plugins.json` sam can't read, which it
+needs for the bare names, does the same: a switch leaves the plugins and sam's record of them as they are. `sam
+uninstall` doesn't need that file, so it still puts the entries back.
 
 `$XDG_STATE_HOME/specs-agentic-mode/claude-plugins.json` records the entries sam set and each one's value from
 before (`true`, `false`, or no entry, which is off). A profile that leaves a plugin alone puts that value back, and
