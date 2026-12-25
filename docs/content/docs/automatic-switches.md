@@ -13,7 +13,7 @@ acts on the active profile:
 | `power_cut`                  | on battery, and the adapter is still there                                                        | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps with the lid closed and wakes up now and then |
 | `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                                                 |
 | `network`                    | the Mac joins a network in the list, told by its router's MAC address                             | switches to that network's `switch_to`                                                                                  |
-| `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                                            |
+| `lid_closed: awake_on_power` | at every check                                                                                    | `disablesleep` on with power, off on battery                                                                            |
 
 A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. What it does goes to
 `~/Library/Logs/specs-agentic-mode/watch.log`.
@@ -45,6 +45,9 @@ for `hybrid` going to battery with the lid closed.
 
 An automatic switch doesn't wait for you to keep a change made by hand, the way `sam use` does: it switches like
 `sam use --force`.
+
+A switch or a call of the root helper that fails is logged, and tried again at the next check until it succeeds. The
+notification comes once, after the switch.
 
 ## Switching back
 
