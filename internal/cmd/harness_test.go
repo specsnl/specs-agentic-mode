@@ -36,6 +36,9 @@ type harness struct {
 	now    time.Time
 	uid    int
 
+	// exe is the running binary.
+	exe string
+
 	// stream fakes pmset -g pslog; nil blocks until the context ends.
 	stream func(ctx context.Context, c infra.Command, line func(string)) error
 }
@@ -55,6 +58,7 @@ func newHarness(t *testing.T) *harness {
 		helper: filepath.Join(home, "helper"),
 		now:    time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
 		uid:    501,
+		exe:    "/opt/homebrew/Caskroom/specs-agentic-mode/0.1.0/specs-agentic-mode",
 	}
 
 	m.Other = h.root
@@ -176,9 +180,7 @@ func (h *harness) deps() deps {
 		now:        func() time.Time { return h.now },
 		helperPath: h.helper,
 		user:       func() (string, int, error) { return "alice", h.uid, nil },
-		executable: func() (string, error) {
-			return "/opt/homebrew/Caskroom/specs-agentic-mode/0.1.0/specs-agentic-mode", nil
-		},
+		executable: func() (string, error) { return h.exe, nil },
 		stream: func(ctx context.Context, c infra.Command, line func(string)) error {
 			if h.stream != nil {
 				return h.stream(ctx, c, line)

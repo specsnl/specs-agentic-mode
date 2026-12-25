@@ -162,6 +162,12 @@ launchd doesn't give the agent the shell's environment, so `install` writes `XDG
 `CLAUDE_CONFIG_DIR` into the plist's `EnvironmentVariables`, each only when it holds an absolute path, as everywhere
 in sam. A watcher that finds no installation logs that once, with the directory it looked in.
 
+Nothing restarts the agent when Homebrew upgrades sam. So after every check the watcher looks at the file behind the
+path launchd runs it by, Homebrew's link, and exits once that is another file than at its start; `KeepAlive` starts the
+new version. It only does so between checks, never during a switch, and when two checks in a row found the same new
+file, so a build that is still being written doesn't count. While an upgrade has the link removed it keeps running:
+launchd would find nothing to start.
+
 ## The Herdr mod
 
 `herdr/agentic-mode/` is a Herdr mod: a bar with the active profile and its warnings, a menu, and a palette entry per
@@ -212,6 +218,7 @@ a preflight instead.
 | A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                 |
 | A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper  |
 | One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`     |
+| The watcher exits when its binary was replaced              | An upgrade takes effect without the user knowing about the launchd agent                |
 | Sign and notarize, not strip the quarantine in the cask     | Only a notarized binary passes Gatekeeper, and stripping the quarantine skips its check |
 
 ## CLI
