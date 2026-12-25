@@ -182,9 +182,16 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 	// The Mac is switched by now, so a file of Claude Code's that sam can't
 	// read or edit is a warning: the difference check keeps reporting it.
 	changes, err := w.switchClaude(p.Claude)
-	if err != nil {
+
+	switch {
+	case err != nil && len(changes) > 0:
+		fmt.Fprintf(cmd.ErrOrStderr(),
+			"warning: the Claude Code plugins changed, but sam's record of them is behind until the next switch: %v\n", err)
+	case err != nil:
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the Claude Code plugins are unchanged: %v\n", err)
-	} else if len(changes) > 0 {
+	}
+
+	if len(changes) > 0 {
 		steps = append(steps, []string{"claude", "plugins:", changes.String()})
 	}
 

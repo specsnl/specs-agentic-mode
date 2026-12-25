@@ -113,12 +113,12 @@ func restorePlugins(out io.Writer, w *world) error {
 	}
 
 	changes, err := claude.Switch(w.claudeSettings, w.store, nil)
-	if err != nil {
-		return fmt.Errorf("put back the Claude Code plugins: %w", err)
-	}
-
 	if len(changes) > 0 {
 		fmt.Fprintln(out, "Put back the Claude Code plugins:", changes)
+	}
+
+	if err != nil {
+		return fmt.Errorf("put back the Claude Code plugins: %w", err)
 	}
 
 	return nil

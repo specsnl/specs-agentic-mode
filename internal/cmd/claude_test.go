@@ -307,3 +307,54 @@ func TestUninstall_InvalidInstalled(t *testing.T) {
 		t.Errorf("the settings after uninstall =\n%s", got)
 	}
 }
+
+// When either file can't be written, the warning is right that the plugins are
+// unchanged, and the next switch sets them.
+func TestUse_ClaudeWriteFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+
+	for _, file := range []string{"settings.json", state.ClaudeFile} {
+		t.Run(file, func(t *testing.T) {
+			h := newHarness(t)
+			h.installPlugins("crit@example-market")
+			path := h.claudeSettings(userSettings)
+			h.installed("laptop")
+
+			dir := filepath.Dir(path)
+			if file == state.ClaudeFile {
+				dir = h.store().Dir
+			}
+
+			if err := os.Chmod(dir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+
+			// The active profile is in the state directory too, so that fails as well.
+			_, stderr, err := h.run("use", "server")
+			if (err != nil) != (file == state.ClaudeFile) ||
+				!strings.Contains(stderr, "warning: the Claude Code plugins are unchanged: write "+filepath.Join(dir, file)) {
+				t.Errorf("use server = %v, stderr %q", err, stderr)
+			}
+
+			if got := readFile(t, path); got != userSettings {
+				t.Errorf("the settings changed:\n%s", got)
+			}
+
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, name := range []string{"server", "laptop"} {
+				if _, _, err := h.run("use", "--force", name); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if got := readFile(t, path); got != userSettings {
+				t.Errorf("the settings after a round trip =\n%s", got)
+			}
+		})
+	}
+}
