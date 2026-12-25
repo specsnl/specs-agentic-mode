@@ -84,8 +84,8 @@ export class FakeHerdr {
     const [held] = at < 0 ? [] : this.#holds.splice(at, 1);
     // A switch only takes effect when it's done; a status is of when it was asked.
     if (held && / use /.test(line)) await held.gate;
-    const result = answer();
-    if (held) await held.gate;
+    const result = (async () => answer())();
+    if (held) await Promise.allSettled([result, held.gate]);
     return result;
   }
 

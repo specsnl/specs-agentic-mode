@@ -132,8 +132,11 @@ async function syncPalette(profiles) {
 
 // Reads sam's status and profiles, and which Claude sessions started before the
 // last switch that changed their plugins, into the shared state the bar and its
-// menu draw from.
-async function load(cache) {
+// menu draw from. Does nothing during a switch, and drops what it read when one
+// started meanwhile: the switch reads the state itself when it's done.
+async function load(bar) {
+  if (bar.switching) return;
+  const switches = bar.switches;
   try {
     const [status, profiles] = await Promise.all([sam(["status", "--json"]), sam(["profiles", "--json"])]);
     const st = JSON.parse(status);
@@ -152,10 +155,11 @@ async function load(cache) {
     const changed = Date.parse(pluginsChangedAt ?? "");
     let stale = [];
     if (!Number.isNaN(changed)) {
-      const starts = await claudeStarts(cache);
+      const starts = await claudeStarts(bar.cache);
       stale = Object.keys(starts).filter((address) => starts[address].ms < changed);
     }
 
+    if (bar.switches !== switches) return;
     setShared(STATE, {
       installed: st.installed,
       profile: st.profile?.name ?? null,
@@ -171,11 +175,14 @@ async function load(cache) {
     });
     await syncPalette(list);
   } catch (e) {
+    if (bar.switches !== switches) return;
     setShared(STATE, { ...(shared(STATE) ?? {}), switching: null, error: String(e.message ?? e) });
   }
 }
 
-async function use(name, cache) {
+async function use(name, bar) {
+  bar.switches++;
+  bar.switching = true;
   setShared(STATE, { ...(shared(STATE) ?? {}), switching: name });
   try {
     const out = await sam(["use", name]);
@@ -183,12 +190,15 @@ async function use(name, cache) {
   } catch (e) {
     notify({ title: `sam use ${name}`, body: String(e.message ?? e), level: "warning", timeout: 15000 });
   }
-  await load(cache);
+  bar.switching = false;
+  await load(bar);
 }
 
 export default class AgenticMode extends View {
   init(_props, cx) {
     this.cache = {};
+    this.switches = 0;
+    this.switching = false;
     this.menu = Boolean(props()?.menu);
     this.machine = null;
     this.remotes = {};
@@ -197,10 +207,10 @@ export default class AgenticMode extends View {
 
     cx.timer.every(REFRESH_MS, (cx) => {
       if (window()?.visible === false) return;
-      cx.spawn(async (cx) => { await load(this.cache); cx.notify(); });
+      cx.spawn(async (cx) => { await load(this); cx.notify(); });
       this.readRemote(cx);
     });
-    cx.spawn(async (cx) => { await load(this.cache); cx.notify(); });
+    cx.spawn(async (cx) => { await load(this); cx.notify(); });
 
     // "agentic-mode.use-<profile>" from the palette and the menu, and "agentic-mode.menu".
     // The bar switches, not the menu: closing the menu would cancel its refresh.
@@ -209,7 +219,7 @@ export default class AgenticMode extends View {
         const command = (await nextCommand()).replace(`${MOD}.`, "");
         const name = command.replace(/^use-/, "");
         if (command === "menu") openMenu(this.anchor);
-        else if (name !== command && name !== "") await use(name, this.cache);
+        else if (name !== command && name !== "") await use(name, this);
         cx.notify();
       }
     });

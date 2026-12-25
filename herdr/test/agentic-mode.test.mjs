@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { FakeHerdr, LOCAL, mac } from "./fake.mjs";
+import { FakeHerdr, LOCAL, mac, settle } from "./fake.mjs";
 
 const HOUR = 3600;
 const PLUGINS_OFF = { "crit@market": false };
@@ -150,6 +150,84 @@ test("a refused switch keeps the profile and says why", async () => {
   assert.equal(bar.text(), "sam: server");
   assert.equal(herdr.notifications[0].body, "the live settings differ");
   assert.equal(herdr.notifications[0].level, "warning");
+});
+
+test("a refresh during a switch leaves it in the bar", async () => {
+  const herdr = new FakeHerdr();
+  const bar = await herdr.open();
+  const done = herdr.hold(/ use laptop$/);
+
+  herdr.send("agentic-mode.use-laptop");
+  await settle();
+  await bar.tick();
+  assert.equal(bar.text(), "sam: switching to laptop…");
+
+  await done();
+  assert.equal(bar.text(), "sam: laptop");
+  await bar.tick();
+  assert.equal(bar.text(), "sam: laptop");
+});
+
+test("a refresh from before a switch that answers during it changes nothing", async () => {
+  const herdr = new FakeHerdr();
+  const bar = await herdr.open();
+  const answer = herdr.hold(/ status --json$/);
+  const done = herdr.hold(/ use laptop$/);
+
+  await bar.tick();
+  herdr.send("agentic-mode.use-laptop");
+  await answer();
+  assert.equal(bar.text(), "sam: switching to laptop…");
+
+  await done();
+  assert.equal(bar.text(), "sam: laptop");
+});
+
+test("a refresh from before a switch that answers after it changes nothing", async () => {
+  const herdr = new FakeHerdr();
+  const bar = await herdr.open();
+  const answer = herdr.hold(/ status --json$/);
+
+  await bar.tick();
+  herdr.send("agentic-mode.use-laptop");
+  await settle();
+  assert.equal(bar.text(), "sam: laptop");
+
+  await answer();
+  assert.equal(bar.text(), "sam: laptop");
+});
+
+test("a refresh from before a failed switch changes nothing after it", async () => {
+  const herdr = new FakeHerdr();
+  herdr.onUse = () => {
+    herdr.macs[LOCAL].status.differences = [{}];
+    return "pmset failed halfway";
+  };
+  const bar = await herdr.open();
+  const answer = herdr.hold(/ status --json$/);
+
+  await bar.tick();
+  herdr.send("agentic-mode.use-laptop");
+  await settle();
+  assert.equal(bar.text(), "sam: server 1 setting differs: sam status");
+
+  await answer();
+  assert.equal(bar.text(), "sam: server 1 setting differs: sam status");
+});
+
+test("a failed refresh from before a switch doesn't show its error after it", async () => {
+  const herdr = new FakeHerdr();
+  const bar = await herdr.open();
+  const working = herdr.macs[LOCAL];
+  const answers = [herdr.hold(/ status --json$/), herdr.hold(/ profiles --json$/)];
+
+  herdr.macs[LOCAL] = { error: "timed out" };
+  await bar.tick();
+  herdr.macs[LOCAL] = working;
+  herdr.send("agentic-mode.use-laptop");
+  await settle();
+  for (const answer of answers) await answer();
+  assert.equal(bar.text(), "sam: laptop");
 });
 
 test("the palette gets an entry per profile, and mod.json keeps the rest", async () => {
