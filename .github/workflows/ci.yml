@@ -47,6 +47,15 @@ jobs:
       - name: Test
         run: go test -race -count=1 ./...
 
+      - name: Setup Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test the Herdr mod
+        run: task mod:test
+
       # For every OS a release ships, not only the runner's: code behind a build
       # tag for another OS has to compile too.
       - name: Build (smoke)

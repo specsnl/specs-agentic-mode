@@ -231,7 +231,8 @@ a preflight instead.
 specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 ├── herdr/
-│   └── agentic-mode/    # the Herdr mod
+│   ├── agentic-mode/    # the Herdr mod
+│   └── test/            # its tests, with stubs for Herdr's modules
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
