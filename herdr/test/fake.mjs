@@ -56,7 +56,7 @@ export class FakeHerdr {
   ran = [];
   macs = { [LOCAL]: mac() };
   profiles = [{ name: "laptop", description: "On the go" }, { name: "server", description: "At home" }];
-  // Seconds since each local process started.
+  // When each local process started, in epoch ms.
   processes = {};
   terminals = {};
   onUse = (name) => { this.macs[LOCAL].status.profile = { name, since: new Date().toISOString() }; };
@@ -100,7 +100,7 @@ export class FakeHerdr {
 
   #ps(args) {
     const lines = args.at(-1).split(",").filter((pid) => pid in this.processes)
-      .map((pid) => `${pid} ${etime(this.processes[pid])}\n`);
+      .map((pid) => `${pid} ${etime(Math.floor((Date.now() - this.processes[pid]) / 1000))}\n`);
     return { code: lines.length > 0 ? 0 : 1, stdout: lines.join(""), stderr: "" };
   }
 
@@ -128,11 +128,13 @@ export class FakeHerdr {
     });
   }
 
-  // A Claude Code session in a terminal, running for that many seconds.
-  claude(address, pid, age) {
+  // A Claude Code session in a terminal, running for that many seconds. Again
+  // for the same terminal, it's a restart of the session.
+  claude(address, pid, age = 0) {
+    this.agents = this.agents.filter((a) => a.address !== address);
     this.agents.push({ address, program: { key: "claude" } });
     this.terminals[address] = { pid, name: "claude" };
-    if (!address.includes("/")) this.processes[pid] = age;
+    if (!address.includes("/")) this.processes[pid] = Date.now() - age * 1000;
   }
 
   // A command from the palette, a key or the menu, as Herdr hands it to the mod.
