@@ -4,4 +4,4 @@ Restored the base:
   pmset -a disablesleep 0
   ssh off
 Removing the root helper and its sudoers rule; sudo may ask for your password.
-Removed the helper, the sudoers rule, the launchd agent and $HOME/.local/state/specs-agentic-mode.
+Removed the helper, the sudoers rule, the launchd agent, $HOME/.local/state/specs-agentic-mode and $HOME/Library/Logs/specs-agentic-mode.
