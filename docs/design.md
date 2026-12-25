@@ -134,7 +134,8 @@ The launchd agent `nl.specs.agentic-mode.watch` in `~/Library/LaunchAgents` runs
 It reacts to power source changes from `pmset -g pslog`, and checks the adapter, the battery, the lid and the
 differences every `watch.interval_seconds` (30 by default; the config is read at every check, so a change counts from
 the next one). It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes
-`lid_closed: awake_on_power` follow the power source:
+`lid_closed: awake_on_power` follow the power source. That one compares the live `disablesleep` at every check, so it
+also undoes a change made by hand:
 
 | Situation                                  | On battery | Adapter there   | `server` does                   |
 |--------------------------------------------|------------|-----------------|---------------------------------|
@@ -152,6 +153,10 @@ The power cut is in `power-cut.json` in the state directory: its profile, when i
 sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,
 so a watcher that starts at any point in between finishes the cut. The watcher itself works from memory: a file it
 can't write is logged and tried again, and one it can't read counts as a cut that slept the Mac.
+
+Everything the watcher remembers changes after the action succeeded, not before: the power cut, the routers it saw, the
+count for `away_checks` and the sleep it owes a closed Mac. So a check after a failed helper call or switch finds the
+same reason and tries again, and only a switch that succeeded notifies.
 
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
