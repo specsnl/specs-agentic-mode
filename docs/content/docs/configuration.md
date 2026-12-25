@@ -38,7 +38,8 @@ fallback_profile: laptop
 # How often the watcher checks the Mac, besides on every power source change:
 # every interval_seconds (5 to 600); a shorter interval runs pmset, ioreg and
 # ifconfig more often. away switches once away_checks checks in a row (1 to 10)
-# find the Mac on battery without its adapter.
+# find the Mac on battery without its adapter. Those count interval_seconds
+# apart, so with 2 a quick replug doesn't switch.
 watch:
   interval_seconds: 30
   away_checks: 2
@@ -110,12 +111,12 @@ profiles:
 
 ## Keys
 
-| Key                      | Values                                                                                                | Default                                                                                                |
-|--------------------------|-------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `fallback_profile`       | a profile name                                                                                        | `laptop`: the active profile after `install`, and where an automatic switch without a `switch_to` goes |
-| `watch.interval_seconds` | 5 to 600: seconds between the watcher's checks, besides one on every power source change              | `30`                                                                                                   |
-| `watch.away_checks`      | 1 to 10: checks in a row that must find the Mac on battery without its adapter before `away` switches | `2`                                                                                                    |
-| `profiles`               | profile names, each with the keys below                                                               | `server`, `hybrid` and `laptop`                                                                        |
+| Key                      | Values                                                                                                                           | Default                                                                                                |
+|--------------------------|----------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `fallback_profile`       | a profile name                                                                                                                   | `laptop`: the active profile after `install`, and where an automatic switch without a `switch_to` goes |
+| `watch.interval_seconds` | 5 to 600: seconds between the watcher's checks, besides one on every power source change                                         | `30`                                                                                                   |
+| `watch.away_checks`      | 1 to 10: checks in a row, `interval_seconds` apart, that must find the Mac on battery without its adapter before `away` switches | `2`                                                                                                    |
+| `profiles`               | profile names, each with the keys below                                                                                          | `server`, `hybrid` and `laptop`                                                                        |
 
 Per profile; every key is optional, and a key left out is the base:
 

@@ -19,6 +19,10 @@ import (
 // again after it stopped.
 const streamRetry = 10 * time.Second
 
+// eventSettle is how long pmset -g pslog has to be quiet before the watcher
+// checks: one power event prints several lines.
+const eventSettle = time.Second
+
 func newWatchCmd(d deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "watch",
@@ -32,7 +36,7 @@ watch.interval_seconds of the config, 30 by default, and acts on the active
 profile:
 
 - away: on battery without the cabled adapter, watch.away_checks times in a
-  row (2 by default): switches;
+  row (2 by default), watch.interval_seconds apart: switches;
 - power_cut: on battery with the adapter still there: keeps running, then
   sleeps with a wake-up while the lid is closed, and applies the profile again
   when the power is back;
@@ -71,20 +75,30 @@ closed and the new profile lets it sleep with the lid closed.`,
 	}
 }
 
-// powerEvents signals events on every line pmset -g pslog prints, which it
-// does when the power source changes, and starts it again when it stops.
+// powerEvents signals events once for the lines pmset -g pslog prints when the
+// power source changes, and starts it again when it stops.
 func (d deps) powerEvents(ctx context.Context, cmd *cobra.Command, events chan<- struct{}) {
 	stream := d.stream
 	if stream == nil {
 		stream = infra.ExecRunner{Stderr: cmd.ErrOrStderr()}.Stream
 	}
 
+	var settled *time.Timer
+
 	for ctx.Err() == nil {
 		err := stream(ctx, infra.Command{Name: mac.PMSet, Args: []string{"-g", "pslog"}}, func(string) {
-			select {
-			case events <- struct{}{}:
-			default:
+			if settled != nil {
+				settled.Reset(eventSettle)
+
+				return
 			}
+
+			settled = time.AfterFunc(eventSettle, func() {
+				select {
+				case events <- struct{}{}:
+				default:
+				}
+			})
 		})
 		slog.Debug("pmset -g pslog stopped", "err", err)
 

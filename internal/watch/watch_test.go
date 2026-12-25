@@ -211,7 +211,7 @@ const serverWithAdapter = "profiles:\n  server:\n    away: { adapter_mac: \"" + 
 
 func TestAway_TakenAlong(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	check(t, w, e)
 
@@ -220,6 +220,8 @@ func TestAway_TakenAlong(t *testing.T) {
 	e.adapters = []string{"11:22:33:44:55:66"}
 
 	check(t, w, e)
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch laptop",
 		"notify Switched to laptop: on battery without its adapter: taken along.",
@@ -234,7 +236,7 @@ func TestAway_Checks(t *testing.T) {
 	for _, checks := range []int{1, 3} {
 		t.Run(fmt.Sprint(checks), func(t *testing.T) {
 			e := newEnv(t, fmt.Sprintf("watch: { away_checks: %d }\n", checks)+serverWithAdapter, "server")
-			w, _, _ := newWatcher(e)
+			w, c, _ := newWatcher(e)
 
 			check(t, w, e)
 
@@ -243,6 +245,7 @@ func TestAway_Checks(t *testing.T) {
 
 			for range checks - 1 {
 				check(t, w, e)
+				c.advance(30 * time.Second)
 			}
 
 			check(t, w, e,
@@ -251,6 +254,46 @@ func TestAway_Checks(t *testing.T) {
 			)
 		})
 	}
+}
+
+// The checks of a power event, right after each other, count once; the ones
+// interval_seconds apart count whatever comes in between.
+func TestAway_ChecksRightAfterEachOther(t *testing.T) {
+	e := newEnv(t, "watch: { interval_seconds: 20 }\n"+serverSwitchesBack, "server")
+	w, c, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.adapters = nil
+
+	for range 4 {
+		check(t, w, e)
+		c.advance(6 * time.Second)
+	}
+
+	if e.active != "server" {
+		t.Fatalf("switched to %s within interval_seconds", e.active)
+	}
+
+	check(t, w, e,
+		"switch laptop, back to server after away",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+	)
+
+	// Switching back counts the same way.
+	e.live.Supply.Source = mac.Power
+	e.adapters = []string{adapter}
+
+	for range 4 {
+		check(t, w, e)
+		c.advance(6 * time.Second)
+	}
+
+	check(t, w, e,
+		"switch server",
+		"notify Switched to server: back on power with its adapter.",
+	)
 }
 
 func TestWatcher_Interval(t *testing.T) {
@@ -280,7 +323,7 @@ func TestWatcher_Interval(t *testing.T) {
 // The adapter back between the two checks: no switch.
 func TestAway_StreakResets(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	check(t, w, e)
 
@@ -288,10 +331,12 @@ func TestAway_StreakResets(t *testing.T) {
 	e.adapters = nil
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 
 	e.adapters = []string{adapter}
 
 	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+	c.advance(30 * time.Second)
 
 	e.adapters = nil
 
@@ -305,36 +350,42 @@ func TestAway_StreakResets(t *testing.T) {
 // Unplugged at the desk, still on AC: nothing.
 func TestAway_AdapterGoneOnPower(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 	e.adapters = nil
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
 }
 
 // Without adapter_mac, away does nothing.
 func TestAway_WithoutAdapterMAC(t *testing.T) {
 	e := newEnv(t, "profiles:\n  server:\n    power_cut: null\n", "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 	e.live.Supply.Source = mac.Battery
 	e.adapters = nil
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
 }
 
 // A closed lid in a profile that sleeps with the lid closed: sleep after the switch.
 func TestSwitch_SleepsWithTheLidClosed(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	e.live.Supply.Source = mac.Battery
 	e.live.Lid.Closed = true
 	e.adapters = nil
 
 	check(t, w, e)
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch laptop",
 		"notify Switched to laptop: on battery without its adapter: taken along.",
@@ -586,6 +637,8 @@ func TestPowerCut_TakenAlongWhileAsleep(t *testing.T) {
 
 	// Awake for the next check, with a wake-up in case it falls asleep first.
 	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch laptop",
 		"notify Switched to laptop: on battery without its adapter: taken along.",
@@ -892,7 +945,7 @@ const serverSwitchesBack = "profiles:\n  server:\n    away: { adapter_mac: \"" +
 // once the Mac is on power with its adapter, at away_checks checks in a row.
 func TestSwitchBack_Away(t *testing.T) {
 	e := newEnv(t, serverSwitchesBack, "server")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	check(t, w, e)
 
@@ -900,6 +953,8 @@ func TestSwitchBack_Away(t *testing.T) {
 	e.adapters = nil
 
 	check(t, w, e)
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch laptop, back to server after away",
 		"notify Switched to laptop: on battery without its adapter: taken along.",
@@ -909,11 +964,15 @@ func TestSwitchBack_Away(t *testing.T) {
 	e.live.Supply.Source = mac.Power
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
 
 	e.adapters = []string{adapter}
 
 	check(t, w, e)
+	check(t, w, e)
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch server",
 		"notify Switched to server: back on power with its adapter.",
@@ -928,12 +987,14 @@ func TestSwitchBack_Away(t *testing.T) {
 func TestSwitchBack_AwayNeedsPower(t *testing.T) {
 	e := newEnv(t, serverSwitchesBack, "laptop")
 	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonAway}
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	e.live.Supply.Source = mac.Battery
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
 
 	if e.active != "laptop" {
@@ -946,9 +1007,11 @@ func TestSwitchBack_AfterARestart(t *testing.T) {
 	e := newEnv(t, serverSwitchesBack, "laptop")
 	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonAway}
 
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	check(t, w, e)
+
+	c.advance(30 * time.Second)
 	check(t, w, e,
 		"switch server",
 		"notify Switched to server: back on power with its adapter.",
@@ -958,9 +1021,10 @@ func TestSwitchBack_AfterARestart(t *testing.T) {
 // A use by hand saves the active profile without the switch back.
 func TestSwitchBack_DroppedByUse(t *testing.T) {
 	e := newEnv(t, serverSwitchesBack, "laptop")
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	check(t, w, e)
+	c.advance(30 * time.Second)
 	check(t, w, e)
 
 	if e.active != "laptop" {
@@ -1285,12 +1349,14 @@ func TestRetry_Joined(t *testing.T) {
 func TestRetry_Away(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
 	e.live.Lid.Closed = true
-	w, _, _ := newWatcher(e)
+	w, c, _ := newWatcher(e)
 
 	e.live.Supply.Source = mac.Battery
 	e.adapters = nil
 
 	check(t, w, e)
+
+	c.advance(30 * time.Second)
 
 	e.failing = []string{"switch"}
 

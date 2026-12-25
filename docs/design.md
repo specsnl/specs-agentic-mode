@@ -133,9 +133,12 @@ reads `claude-plugins.json`, so the source keeps the user's own values and `chez
 The launchd agent `nl.specs.agentic-mode.watch` in `~/Library/LaunchAgents` runs `sam watch`, which keeps running.
 It reacts to power source changes from `pmset -g pslog`, and checks the adapter, the battery, the lid and the
 differences every `watch.interval_seconds` (30 by default; the config is read at every check, so a change counts from
-the next one). It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes
-`lid_closed: awake_on_power` follow the power source. That one compares the live `disablesleep` at every check, so it
-also undoes a change made by hand:
+the next one). One power event prints several lines, so the check waits until `pslog` has been quiet for a second. The
+checks that count for `watch.away_checks` are at least `interval_seconds` apart, so several power events right after
+each other, as with a dock unplugged and plugged back in, don't add up to a Mac taken along.
+
+It acts on the active profile's `away`, `power_cut` and `low_battery`, and makes `lid_closed: awake_on_power` follow
+the power source. That one compares the live `disablesleep` at every check, so it also undoes a change made by hand:
 
 | Situation                                  | On battery | Adapter there   | `server` does                   |
 |--------------------------------------------|------------|-----------------|---------------------------------|
