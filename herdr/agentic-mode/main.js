@@ -82,9 +82,12 @@ function differencesText(n) {
 }
 
 // When the Claude Code session in each agent's terminal started, in epoch ms,
-// from its foreground process; cache maps an address to { pid, ms }.
+// from its foreground process; cache maps an address to { pid, ms }. Agents on
+// another machine ("<machine>/t7") are left out: a switch here doesn't change
+// their plugins, and ps here doesn't know their processes.
 async function claudeStarts(cache) {
-  const claude = agents().filter((a) => a.program?.key === "claude" || (a.app ?? "").startsWith("claude"));
+  const claude = agents().filter((a) => !a.address.includes("/")
+    && (a.program?.key === "claude" || (a.app ?? "").startsWith("claude")));
   const fresh = [];
 
   for (const a of claude) {
