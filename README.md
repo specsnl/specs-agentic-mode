@@ -26,8 +26,12 @@ sam install
 ```
 
 `brew upgrade specsnl/tap/specs-agentic-mode@rc` moves to the newest tag. Both casks install `specs-agentic-mode`
-and `sam`, so install one at a time: to switch, `brew uninstall` the one you have first. Run `sam install` again
-after an upgrade or a switch when `sam status` says the helper is older.
+and `sam`, so install one at a time: to switch, `brew uninstall` the one you have first.
+
+### After an upgrade
+
+The watcher notices the new version and restarts itself within about a minute. Run `sam install` again when
+`sam status` says the helper is older, and once after an upgrade from 0.1: its watcher doesn't restart itself.
 
 ## Development
 
