@@ -19,11 +19,17 @@ A bar at the bottom of the window:
 - **A mark when Claude Code sessions still run with the plugins from before a switch**: `sam: laptop · ↻ 1`, in dim
   text. They keep the plugins they started with until `/reload-plugins` or a restart; hover the mark, or open the
   menu, for the full sentence. It only shows after a switch that changed the Claude Code plugins, so not for profiles
-  that leave them to your own settings. The mod finds when each Claude agent's session started from its process, so
-  it can't tell a session that ran `/reload-plugins`.
+  that leave them to your own settings, and it only counts sessions on this Mac. The mod finds when each Claude
+  agent's session started from its process, so it can't tell a session that ran `/reload-plugins`.
 - The first warning of `sam status`, such as a missing `adapter_mac`.
+- **The machine you're looking at**, when the focused terminal runs on another machine added to Herdr (`hc machine
+  add`): `mcmac: server`, next to this Mac's own profile, with the same dot and the same warning when its settings
+  differ. It follows the focus, and goes away on a terminal of this Mac. `mcmac: sam not available` means the mod
+  can't run `specs-agentic-mode` there, because it isn't installed or the machine can't be reached; hover it for the
+  error.
 
-It checks every 30 seconds while the window is visible, and right after a switch.
+It checks every 30 seconds while the window is visible, and right after a switch. The other machine is also checked
+when you move to one of its terminals.
 
 ## Switching
 
@@ -37,6 +43,12 @@ All of them run `specs-agentic-mode use <profile>` from the bar and show the res
 shows the new profile as soon as `sam use` is done. When `sam use` refuses, because
 of a change made by hand or because it runs over SSH, the notification says why; switch from a terminal with
 `--force` when you mean it.
+
+They switch this Mac only. Switch another machine from a terminal on it.
+
+> [!WARNING]
+> In a Herdr terminal, `sam` can't tell that you're on another machine, so it doesn't refuse a switch that cuts you off.
+> A profile that lets the Mac sleep or turns SSH off can make it unreachable until someone is at it.
 
 ## Install
 
@@ -52,5 +64,8 @@ herdr-app check ~/.config/herdr-app/mods/agentic-mode
 Herdr docks it at the bottom of the shown layout the first time it sees the folder. It needs `specs-agentic-mode` on
 the `PATH` of your login shell, as Homebrew puts it.
 
+To show another machine, that machine needs `specs-agentic-mode` on the `PATH` of its login shell too.
+
 The mod runs programs: `specs-agentic-mode`, `hc get` and `ps`, and it writes its own `mod.json`. It reads no other
-files and reaches no network.
+files. The only thing it runs on another machine is `specs-agentic-mode status --json`, through Herdr's own
+connection; it reaches no other network.

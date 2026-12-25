@@ -160,11 +160,19 @@ it can read. Only a router that wasn't there at the previous check counts, and t
 profile. It only runs the CLI (`profiles --json`, `status --json`, `use`), so the CLI stays the one place that
 switches. Herdr's palette entries are static in `mod.json`, so the mod rewrites them when the profiles change.
 `agents()` has no start time, so it takes the Claude session's start from its foreground process (`hc get`, `ps`).
+It leaves out agents on other machines: a switch here doesn't change their plugins, and `ps` only knows this Mac's
+processes.
 A session only counts as stale when the switch changed `claude_plugins`: the mod keeps the `since` and
 `claude_plugins` it last saw in Herdr's shared state, which survives a restart, and marks when they changed. A
 profile it sees for the first time counts as a change when it sets plugins at all.
 The menu hands a switch to the bar as the `agentic-mode.use-<profile>` command, as the palette does: Herdr cancels a
 closed popup's tasks, so a switch run from the menu would never refresh the bar.
+
+The bar also shows the profile of the machine the focused terminal runs on, when that isn't this Mac. It takes the
+machine from the terminal's address (`mcmac/t7`), not from the space, since that is the terminal being looked at. It
+runs `status --json` there through Herdr's `exec`, apart from the local read, so an unreachable machine doesn't hold up
+this Mac's profile. It never switches another machine: `use` recognises SSH by `SSH_CONNECTION`, which a program that
+Herdr's core starts there may not have, so the check that keeps a switch from cutting off the connection may not work.
 
 ## The alias
 
