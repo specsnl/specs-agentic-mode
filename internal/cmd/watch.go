@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
+	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
@@ -41,9 +42,19 @@ profile:
 - lid_closed: awake_on_power: disablesleep follows the power source.
 
 After a switch it shows a notification, and sleeps the Mac when the lid is
-closed and the new profile lets it sleep with the lid closed.`,
+closed and the new profile lets it sleep with the lid closed.
+
+Once an upgrade replaced its binary it exits between two checks, and launchd
+starts the new version.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			exe, err := d.exe()
+			if err != nil {
+				return err
+			}
+
+			binary := launchd.RunningBinary(launchd.Executable(exe))
+
 			ctx := cmd.Context()
 			w := &watch.Watcher{Env: watchEnv{d: d, cmd: cmd}, Now: d.clock, Log: cmd.ErrOrStderr()}
 
@@ -51,11 +62,18 @@ closed and the new profile lets it sleep with the lid closed.`,
 
 			go d.powerEvents(ctx, cmd, events)
 
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s watching\n", d.clock().Format(time.DateTime))
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s watching, version %s\n", d.clock().Format(time.DateTime), Version)
 
 			for {
 				if err := w.Check(ctx); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", d.clock().Format(time.DateTime), err)
+				}
+
+				if binary.Replaced() {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s sam was replaced: exiting, launchd starts the new version\n",
+						d.clock().Format(time.DateTime))
+
+					return nil
 				}
 
 				// A new timer per check, so a changed interval counts from the next one.

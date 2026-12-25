@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -84,6 +87,54 @@ func TestWatch_NotInstalled(t *testing.T) {
 			t.Errorf("stderr = %q, want %q once", stderr, want)
 		}
 	})
+}
+
+// An upgrade during a switch: the watcher finishes the check, and exits after
+// a later one.
+func TestWatch_ExitsAfterAnUpgrade(t *testing.T) {
+	h := newHarness(t)
+	h.installed("hybrid")
+	h.mac.Set(func(st *mac.State) { st.Supply.Source = mac.Battery })
+
+	h.exe = filepath.Join(h.home, "specs-agentic-mode")
+	if err := os.WriteFile(h.exe, []byte("old"), 0o755); err != nil { //nolint:gosec // a binary
+		t.Fatal(err)
+	}
+
+	handle := h.runner.Handle
+	h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+		if c.Command.Name == sudo {
+			if err := os.WriteFile(h.exe, []byte("upgraded"), 0o755); err != nil { //nolint:gosec // a binary
+				t.Error(err)
+			}
+		}
+
+		return handle(c)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer cancel()
+
+		start := time.Now()
+
+		_, stderr, err := h.runContext(ctx, "watch")
+		if err != nil || ctx.Err() != nil {
+			t.Fatalf("watch = %v, context %v; want it to exit by itself", err, ctx.Err())
+		}
+
+		if took := time.Since(start); took != config.Default().Watch.Interval() {
+			t.Errorf("it exited after %s, want the check after the switch's", took)
+		}
+
+		if !strings.HasSuffix(stderr, "sam was replaced: exiting, launchd starts the new version\n") {
+			t.Errorf("stderr = %s", stderr)
+		}
+	})
+
+	if want := [][]string{{"pmset", "-a", "disablesleep", "0"}}; !slices.EqualFunc(h.mac.HelperCalls(), want, slices.Equal) {
+		t.Errorf("helper calls = %q, want %q", h.mac.HelperCalls(), want)
+	}
 }
 
 func TestWatchEnv_Notify(t *testing.T) {
