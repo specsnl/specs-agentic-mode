@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ type world struct {
 	// claudeRec the entries sam set.
 	plugins        []string
 	claudeSettings string
-	claudeLive     claude.Plugins
+	claudeLive     claude.Entries
 	claudeRec      claude.Record
 
 	// claudeErr is a settings file sam can't read: reported, and left alone.
@@ -159,17 +160,17 @@ func (w *world) claudeDifference() *profile.Difference {
 		return nil
 	}
 
-	want := w.claudeWant(w.active.Applied.Claude)
+	want := w.claudeWant(w.active.Applied.Claude).Entries()
 
 	var live, expected []string
 
 	for _, id := range slices.Sorted(maps.Keys(want)) {
-		if v, ok := w.claudeLive[id]; ok && v == want[id] {
+		if bytes.Equal(w.claudeLive[id], want[id]) {
 			continue
 		}
 
-		live = append(live, id+" "+claude.Entry(w.claudeLive, id))
-		expected = append(expected, id+" "+claude.Entry(want, id))
+		live = append(live, id+" "+claude.Entry(w.claudeLive[id]))
+		expected = append(expected, id+" "+claude.Entry(want[id]))
 	}
 
 	if len(live) == 0 {
