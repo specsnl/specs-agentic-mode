@@ -1,14 +1,19 @@
 package cmd
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
+	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -155,6 +160,95 @@ func TestInstall_SudoFails(t *testing.T) {
 	if _, _, err := h.run("install"); err == nil || !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("install = %v, want the sudo failure", err)
 	}
+}
+
+// failBootstrap answers launchctl bootstrap as it does while launchd still
+// stops the old watcher, until works says it's gone, and counts the tries.
+func (h *harness) failBootstrap(works func(try int) bool) *int {
+	tries := new(int)
+	handle := h.runner.Handle
+
+	h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+		if c.Command.Name != mac.Launchctl || c.Command.Args[0] != "bootstrap" {
+			return handle(c)
+		}
+
+		*tries++
+		if works(*tries) {
+			return nil, nil
+		}
+
+		_, _ = io.WriteString(c.Command.Stderr, "Bootstrap failed: 5: Input/output error\n")
+
+		return nil, infratest.ExitError{Code: 5}
+	}
+
+	return tries
+}
+
+// launchd may still be stopping the old watcher, for up to 5 seconds.
+func TestInstall_RetriesBootstrap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.installed("server")
+
+		start := time.Now()
+		tries := h.failBootstrap(func(int) bool { return time.Since(start) > 5*time.Second })
+
+		stdout, stderr, err := h.run("install")
+		if err != nil || stderr != "" {
+			t.Fatalf("install = %v, stderr %q", err, stderr)
+		}
+
+		if *tries < 2 || !strings.Contains(stdout, "Started the watcher") {
+			t.Errorf("%d tries, stdout %q", *tries, stdout)
+		}
+	})
+}
+
+func TestInstall_BootstrapKeepsFailing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.installed("server")
+		h.failBootstrap(func(int) bool { return false })
+
+		start := time.Now()
+
+		stdout, stderr, err := h.run("install")
+		if code, ok := infra.ExitCode(err); !ok || code != 5 || strings.Contains(stdout, "Started the watcher") {
+			t.Errorf("install = %v, stdout %q", err, stdout)
+		}
+
+		if stderr != "Bootstrap failed: 5: Input/output error\n" {
+			t.Errorf("stderr = %q, want launchctl's message once", stderr)
+		}
+
+		if took := time.Since(start); took != bootstrapTimeout {
+			t.Errorf("gave up after %s, want %s", took, bootstrapTimeout)
+		}
+	})
+}
+
+func TestInstall_BootstrapStopsOnCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.installed("server")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		tries := h.failBootstrap(func(try int) bool {
+			if try == 2 {
+				cancel()
+			}
+
+			return false
+		})
+
+		if _, _, err := h.runContext(ctx, "install"); !errors.Is(err, context.Canceled) || *tries != 2 {
+			t.Errorf("install = %v after %d tries, want it to stop after 2", err, *tries)
+		}
+	})
 }
 
 func TestUninstall(t *testing.T) {
