@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
@@ -63,6 +65,25 @@ func TestWatch(t *testing.T) {
 	if !strings.Contains(stderr, "watching") || !strings.Contains(stderr, "on battery: disablesleep off") {
 		t.Errorf("stderr = %s", stderr)
 	}
+}
+
+// Without an installation the watcher says where it looked, once.
+func TestWatch_NotInstalled(t *testing.T) {
+	h := newHarness(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer cancel()
+
+		_, stderr, err := h.runContext(ctx, "watch")
+		if err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+
+		if want := "no installation in " + h.store().Dir; strings.Count(stderr, want) != 1 {
+			t.Errorf("stderr = %q, want %q once", stderr, want)
+		}
+	})
 }
 
 func TestWatchEnv_Notify(t *testing.T) {

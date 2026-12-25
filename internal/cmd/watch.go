@@ -109,6 +109,8 @@ func (e watchEnv) Load(ctx context.Context) (watch.Snapshot, error) {
 	snap := watch.Snapshot{Config: w.cfg, Live: w.live, Diffs: w.diffs}
 	if w.installed() {
 		snap.Active = w.active
+	} else {
+		snap.NotInstalledIn = w.store.Dir
 	}
 
 	return snap, nil

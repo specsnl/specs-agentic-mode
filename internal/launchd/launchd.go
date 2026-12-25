@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -28,8 +30,9 @@ func Target(uid int) string { return fmt.Sprintf("gui/%d/%s", uid, Label) }
 // Domain is the user's GUI domain, for launchctl bootstrap.
 func Domain(uid int) string { return fmt.Sprintf("gui/%d", uid) }
 
-// Plist is the agent: it runs `exe watch` at login and keeps it running.
-func Plist(exe, log string) []byte {
+// Plist is the agent: it runs `exe watch` at login and keeps it running, with
+// env in its environment, which launchd doesn't take from the shell.
+func Plist(exe, log string, env map[string]string) []byte {
 	return fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -41,7 +44,7 @@ func Plist(exe, log string) []byte {
 		<string>%s</string>
 		<string>watch</string>
 	</array>
-	<key>RunAtLoad</key>
+%s	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
@@ -53,7 +56,26 @@ func Plist(exe, log string) []byte {
 	<string>%s</string>
 </dict>
 </plist>
-`, Label, escape(exe), escape(log), escape(log))
+`, Label, escape(exe), environment(env), escape(log), escape(log))
+}
+
+// environment is the plist's EnvironmentVariables; nothing without any.
+func environment(env map[string]string) string {
+	if len(env) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+
+	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict>\n")
+
+	for _, key := range slices.Sorted(maps.Keys(env)) {
+		fmt.Fprintf(&b, "\t\t<key>%s</key>\n\t\t<string>%s</string>\n", escape(key), escape(env[key]))
+	}
+
+	b.WriteString("\t</dict>\n")
+
+	return b.String()
 }
 
 // Executable is the path the agent runs sam by. A Homebrew cask's binary lives
