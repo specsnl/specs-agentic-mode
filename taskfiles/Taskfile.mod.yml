@@ -9,3 +9,37 @@ tasks:
       - task: :dc:run:node
         vars:
           SUB_CMD: "node --test 'herdr/test/*.test.mjs'"
+
+  # These run on the host: herdr-app and Herdr's folder are only there.
+
+  install:
+    desc: Install the Herdr mod from this checkout into Herdr on this Mac
+    summary: |
+      Checks the mod with herdr-app, copies main.js and mod.json to
+      mods/agentic-mode in Herdr's folder, $HERDR_APP_HOME or ~/.config/herdr-app,
+      and checks the copy. An installed mod is updated.
+    cmds:
+      - sh herdr/mod.sh install
+
+  update:
+    desc: Update the installed Herdr mod to this checkout
+    summary: |
+      Replaces the files that differ, after checking the mod with herdr-app. The
+      palette in mod.json doesn't count: the mod fills it with the profiles.
+    cmds:
+      - sh herdr/mod.sh update
+
+  refresh:
+    desc: Make Herdr reload the installed mod
+    summary: |
+      Saves the installed main.js again, unchanged, which makes Herdr reload it.
+    cmds:
+      - sh herdr/mod.sh refresh
+
+  remove:
+    desc: Remove the mod from Herdr
+    summary: |
+      Removes mods/agentic-mode from Herdr's folder, and says in which layouts its
+      block is left. It doesn't change the layouts.
+    cmds:
+      - sh herdr/mod.sh remove
