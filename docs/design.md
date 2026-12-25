@@ -107,6 +107,19 @@ SSH is `systemsetup -setremotelogin on|off` in the helper. When that needs Full 
 launchd agent and the state, and puts back the Claude Code plugins. Restoring uses the base, never `pmset restoredefaults`
 (factory settings) or a copied `com.apple.PowerManagement.*.plist` (macOS also keeps the settings in memory).
 
+It goes in an order that leaves nothing half done:
+
+1. Every check that can refuse, before any change: SSH that the base has off, a missing helper while there is
+   something to restore, and a `settings.json` sam can't edit.
+2. Stop the watcher and wait until launchd no longer has it, up to 30 seconds: `launchctl bootout` can return while
+   the watcher still finishes a check, which can switch.
+3. Read the Mac again, put back the plugins, restore the base, cancel the wake-ups, and remove the helper, the rule,
+   the state, and the agent's plist last.
+
+When something fails after the watcher stopped, also by Ctrl-C, `uninstall` starts it again if it ran before, and
+warns when that fails too. A second `sam uninstall` then does what's left: with the base live already it doesn't
+need the helper.
+
 ## The Claude Code plugins
 
 `sam use` sets the profile's `claude` plugins in Claude Code's own user settings, `settings.json` in

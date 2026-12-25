@@ -36,6 +36,9 @@ type harness struct {
 	now    time.Time
 	uid    int
 
+	// watching is the watcher's agent loaded in launchd.
+	watching bool
+
 	// stream fakes pmset -g pslog; nil blocks until the context ends.
 	stream func(ctx context.Context, c infra.Command, line func(string)) error
 }
@@ -63,9 +66,13 @@ func newHarness(t *testing.T) *harness {
 }
 
 // root does what the install and uninstall scripts would do as root, to the
-// test's helper path.
+// test's helper path, and answers launchctl.
 func (h *harness) root(c infratest.Call) ([]byte, error) {
 	args := c.Command.Args
+	if c.Command.Name == mac.Launchctl {
+		return nil, h.launchctl(args[0])
+	}
+
 	if c.Command.Name != "/usr/bin/sudo" || len(args) < 3 || args[0] != "/bin/sh" {
 		return nil, nil
 	}
@@ -79,10 +86,30 @@ func (h *harness) root(c infratest.Call) ([]byte, error) {
 
 		return nil, os.WriteFile(h.helper, script, 0o600)
 	case helper.UninstallScript:
-		return nil, os.Remove(h.helper)
+		return nil, os.RemoveAll(h.helper)
 	}
 
 	return nil, nil
+}
+
+// launchctl does what launchd would do with the watcher's agent.
+func (h *harness) launchctl(subcommand string) error {
+	switch subcommand {
+	case "print":
+		if !h.watching {
+			return infratest.ExitError{Code: 113}
+		}
+	case "bootout":
+		if !h.watching {
+			return infratest.ExitError{Code: 3}
+		}
+
+		h.watching = false
+	case "bootstrap":
+		h.watching = true
+	}
+
+	return nil
 }
 
 // sudoCalls returns the scripts run as root through sudo, which may ask for
@@ -143,7 +170,8 @@ func (h *harness) writeConfig(yaml string) {
 }
 
 // installed saves the fake Mac's settings as the base and makes name the active
-// profile, applied as the default config has it, with the Mac set to match.
+// profile, applied as the default config has it, with the Mac set to match and
+// the watcher running.
 func (h *harness) installed(name string) {
 	h.t.Helper()
 
@@ -157,6 +185,8 @@ func (h *harness) installed(name string) {
 	if err := h.store().SaveActive(state.Active{Profile: name, Hash: p.Hash(), Applied: p.Settings(), Since: h.now}); err != nil {
 		h.t.Fatal(err)
 	}
+
+	h.watching = true
 
 	exp := profile.Expect(base, p.Settings(), h.mac.State().Supply.Source)
 	h.mac.Set(func(st *mac.State) { st.Settings = exp.Settings })
