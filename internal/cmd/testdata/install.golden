@@ -1,6 +1,6 @@
 Saved the base, this Mac's own settings, in $HOME/.local/state/specs-agentic-mode/base.json.
 Installing the root helper and its sudoers rule; sudo may ask for your password.
-Installed the root helper /usr/local/libexec/specs-agentic-mode-helper (version 1) and the sudoers rule /etc/sudoers.d/specs-agentic-mode.
+Installed the root helper /usr/local/libexec/specs-agentic-mode-helper (version 2) and the sudoers rule /etc/sudoers.d/specs-agentic-mode.
 Started the watcher's launchd agent $HOME/Library/LaunchAgents/nl.specs.agentic-mode.watch.plist.
 The active profile is laptop.
 Done. `sam status` shows the settings; `sam use <profile>` switches.

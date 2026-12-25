@@ -101,7 +101,9 @@ install` asks for it once, through `sudo`, and installs:
 
 SSH is `systemsetup -setremotelogin on|off` in the helper. When that needs Full Disk Access, the helper falls back to
 `launchctl enable|disable system/com.openssh.sshd` with `bootstrap|bootout` of
-`/System/Library/LaunchDaemons/ssh.plist`.
+`/System/Library/LaunchDaemons/ssh.plist`. Either way it then checks whether the service is there, for up to 5 seconds,
+and fails when SSH didn't change: neither program's exit code says so reliably. When turning SSH off fails, the service
+isn't disabled either, so a restart doesn't turn off what sam reported as on.
 
 `sam uninstall` restores the base through the helper, cancels pending wake-ups, and removes the helper, the rule, the
 launchd agent and the state, and puts back the Claude Code plugins. Restoring uses the base, never `pmset restoredefaults`

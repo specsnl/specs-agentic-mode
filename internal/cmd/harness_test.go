@@ -161,7 +161,7 @@ func (h *harness) installed(name string) {
 	exp := profile.Expect(base, p.Settings(), h.mac.State().Supply.Source)
 	h.mac.Set(func(st *mac.State) { st.Settings = exp.Settings })
 
-	if err := os.WriteFile(h.helper, []byte("#!/bin/sh\nHELPER_VERSION=1\n"), 0o600); err != nil {
+	if err := os.WriteFile(h.helper, helper.Script, 0o600); err != nil {
 		h.t.Fatal(err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
 )
@@ -72,7 +73,7 @@ func TestStatus_JSON(t *testing.T) {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
 	}
 
-	if !got.Installed || got.Profile.Name != "hybrid" || got.Helper.Version != 1 || got.Base == nil ||
+	if !got.Installed || got.Profile.Name != "hybrid" || got.Helper.Version != helper.Version || got.Base == nil ||
 		got.Switches.LowBattery == nil || got.Switches.Away != nil {
 		t.Errorf("status = %+v", got)
 	}
