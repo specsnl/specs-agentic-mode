@@ -154,6 +154,10 @@ leave out every MAC address for a program without Local Network permission, whic
 it can read. Only a router that wasn't there at the previous check counts, and the first check only notes them. The logic is in `internal/watch` behind an
 `Env`, so the tests drive it with a fake Mac and a fake clock.
 
+`sam install` starts the watcher again with `launchctl bootout` and `bootstrap`. `bootout` returns before the old
+watcher has exited, and until then `bootstrap` fails with `5: Input/output error`. launchd kills the old one after 5
+seconds, so `install` keeps trying for 10.
+
 ## The Herdr mod
 
 `herdr/agentic-mode/` is a Herdr mod: a bar with the active profile and its warnings, a menu, and a palette entry per

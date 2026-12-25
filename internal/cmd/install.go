@@ -1,11 +1,15 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +24,14 @@ import (
 // ErrLooksLikeServer is live settings that can't be the Mac's own: idle sleep
 // and lid-closed sleep are both off.
 var ErrLooksLikeServer = errors.New("the live settings look like a server profile, not this Mac's own")
+
+// bootstrapTimeout is how long starting the watcher keeps trying while launchd
+// still stops the old one, which it kills after 5 seconds; bootstrapRetry is
+// the wait between tries.
+const (
+	bootstrapTimeout = 10 * time.Second
+	bootstrapRetry   = 250 * time.Millisecond
+)
 
 func newInstallCmd(d deps) *cobra.Command {
 	return &cobra.Command{
@@ -203,13 +215,40 @@ func (d deps) loadAgent(cmd *cobra.Command, plist string) error {
 		Name: mac.Launchctl, Args: []string{"bootout", launchd.Target(uid)}, Stderr: io.Discard,
 	})
 
-	if _, err := runner.Output(cmd.Context(), infra.Command{
-		Name: mac.Launchctl, Args: []string{"bootstrap", launchd.Domain(uid), plist},
-	}); err != nil {
-		return fmt.Errorf("start the watcher: %w", err)
-	}
+	return bootstrap(cmd, runner, launchd.Domain(uid), plist)
+}
 
-	return nil
+// bootstrap loads the agent, and retries for up to bootstrapTimeout: bootout
+// returns before the old watcher has exited, and until then launchctl fails
+// with "5: Input/output error".
+func bootstrap(cmd *cobra.Command, runner infra.Runner, domain, plist string) error {
+	ctx := cmd.Context()
+
+	for deadline := time.Now().Add(bootstrapTimeout); ; {
+		var stderr bytes.Buffer
+
+		_, err := runner.Output(ctx, infra.Command{
+			Name: mac.Launchctl, Args: []string{"bootstrap", domain, plist}, Stderr: &stderr,
+		})
+		if err == nil {
+			return nil
+		}
+
+		// Without an exit code launchctl didn't run or was stopped.
+		if _, ran := infra.ExitCode(err); !ran || !time.Now().Before(deadline) {
+			_, _ = stderr.WriteTo(cmd.ErrOrStderr())
+
+			return fmt.Errorf("start the watcher: %w", err)
+		}
+
+		slog.Debug("launchctl bootstrap failed, trying again", "err", err)
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("start the watcher: %w", context.Cause(ctx))
+		case <-time.After(bootstrapRetry):
+		}
+	}
 }
 
 // writeAgent writes the watcher's launchd agent, and returns its path.
