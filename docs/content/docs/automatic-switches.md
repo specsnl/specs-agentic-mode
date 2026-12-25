@@ -16,7 +16,8 @@ acts on the active profile:
 | `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                        |
 
 A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. What it does goes to
-`~/Library/Logs/specs-agentic-mode/watch.log`.
+`~/Library/Logs/specs-agentic-mode/watch.log`. The log stays below 1 MB: the watcher drops the oldest lines, and
+`sam uninstall` removes the directory.
 
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
 restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often. With
