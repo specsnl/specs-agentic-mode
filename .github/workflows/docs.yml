@@ -33,6 +33,7 @@ jobs:
             docs:
               - 'docs/**'
               - '.github/workflows/docs.yml'
+              - 'compose.yml'
 
   build:
     name: Build
@@ -46,11 +47,16 @@ jobs:
           # enableGitInfo needs the history to date each page.
           fetch-depth: 0
 
+      - name: Read the Hugo version from compose.yml
+        id: hugo
+        run: |
+          image=$(yq --exit-status '.services.hugo.image' compose.yml)
+          echo "version=${image##*:v}" >> "$GITHUB_OUTPUT"
+
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3
         with:
-          # Keep in step with the ghcr.io/gohugoio/hugo tag in compose.yml.
-          hugo-version: 0.172.0
+          hugo-version: ${{ steps.hugo.outputs.version }}
 
       - name: Cache Hugo modules
         uses: actions/cache@v6

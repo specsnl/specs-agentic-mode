@@ -135,8 +135,8 @@ Rulesets.
   sam and the shell agree on the paths.
 - **`Version` stays at `internal/cmd.Version`.** The Dockerfile and `.goreleaser.yml` inject it by that path with
   `-ldflags -X`, and a test asserts that they still do.
-- **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`, and the
-  `ghcr.io/gohugoio/hugo` tag in `compose.yml` and `hugo-version` in `docs.yml`.
+- **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`. Hugo is paired
+  by itself: `docs.yml` takes its version from the `ghcr.io/gohugoio/hugo` tag in `compose.yml`, so raise it only there.
 
 ## Package layout
 
