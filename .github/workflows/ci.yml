@@ -43,11 +43,17 @@ jobs:
         run: |
           GOOS=darwin go build -o /dev/null .
 
+      - name: Read the goreleaser version from compose.yml
+        id: goreleaser
+        run: |
+          image=$(yq --exit-status '.services.goreleaser.image' compose.yml)
+          echo "version=${image##*:}" >> "$GITHUB_OUTPUT"
+
       - name: Check the goreleaser config
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: '~> v2'
+          version: ${{ steps.goreleaser.outputs.version }}
           args: check
 
   # The root helper and the install scripts run on macOS's own /bin/sh and stat.
