@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 // userSettings is the user's own Claude Code settings, the way Claude Code
@@ -183,6 +186,121 @@ func TestUninstall_PutsBackPlugins(t *testing.T) {
 	stdout, _, err := h.run("uninstall")
 	if err != nil || !strings.Contains(stdout, "Put back the Claude Code plugins: crit@example-market on\n") {
 		t.Errorf("uninstall = %q, %v", stdout, err)
+	}
+
+	if got := readFile(t, path); got != userSettings {
+		t.Errorf("the settings after uninstall =\n%s", got)
+	}
+}
+
+// breakPlugins makes Claude Code's list of installed plugins invalid.
+func (h *harness) breakPlugins() {
+	h.t.Helper()
+
+	path := filepath.Join(h.home, ".claude", "plugins", "installed_plugins.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+const pluginsWarning = "read the installed Claude Code plugins: "
+
+// Without a readable list of installed plugins, a switch still sets the rest
+// of the Mac, and leaves the plugins and sam's record of them alone.
+func TestClaudePlugins_InvalidInstalled(t *testing.T) {
+	h := newHarness(t)
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(userSettings)
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "server"); err != nil {
+		t.Fatal(err)
+	}
+
+	settings, record := readFile(t, path), readFile(t, h.store().Path(state.ClaudeFile))
+
+	h.breakPlugins()
+
+	_, stderr, err := h.run("use", "laptop")
+	if err != nil || !strings.Contains(stderr, "warning: the Claude Code plugins are unchanged: "+pluginsWarning) {
+		t.Errorf("use laptop = %v, stderr %q", err, stderr)
+	}
+
+	if h.mac.State().Settings.SSH {
+		t.Error("SSH is still on in laptop")
+	}
+
+	if got := readFile(t, path); got != settings {
+		t.Errorf("the settings changed:\n%s", got)
+	}
+
+	if got := readFile(t, h.store().Path(state.ClaudeFile)); got != record {
+		t.Errorf("the record changed:\n%s", got)
+	}
+
+	stdout, _, err := h.run("status")
+	if err != nil || !strings.Contains(stdout, "Profile:         laptop") ||
+		strings.Count(stdout, "warning: "+pluginsWarning) != 1 {
+		t.Errorf("status = %v\n%s", err, stdout)
+	}
+
+	h.installPlugins("crit@example-market")
+
+	if _, stderr, err := h.run("use", "laptop"); err != nil || stderr != "" {
+		t.Errorf("use laptop with the list back = %v, stderr %q", err, stderr)
+	}
+
+	if got := readFile(t, path); got != userSettings {
+		t.Errorf("the settings with the list back =\n%s", got)
+	}
+}
+
+// The watcher keeps checking, and doesn't take plugins it can't resolve for a
+// difference.
+func TestWatchEnv_InvalidInstalled(t *testing.T) {
+	h := newHarness(t)
+	h.installPlugins("crit@example-market")
+	h.claudeSettings(userSettings)
+	h.installed("server")
+	h.breakPlugins()
+
+	d := h.deps()
+	root := newRootCmd(d)
+	root.SetContext(t.Context())
+
+	var stderr bytes.Buffer
+
+	root.SetErr(&stderr)
+
+	for range 2 {
+		snap, err := (watchEnv{d: d, cmd: root}).Load(t.Context())
+		if err != nil || snap.Active == nil || snap.Active.Profile != "server" || len(snap.Diffs) != 0 {
+			t.Fatalf("Load = %+v, %v", snap, err)
+		}
+	}
+
+	if stderr.Len() > 0 {
+		t.Errorf("a check logs %q", stderr.String())
+	}
+}
+
+// Putting the entries back doesn't need the list of installed plugins.
+func TestUninstall_InvalidInstalled(t *testing.T) {
+	h := newHarness(t)
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(userSettings)
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "server"); err != nil {
+		t.Fatal(err)
+	}
+
+	h.breakPlugins()
+
+	stdout, stderr, err := h.run("uninstall")
+	if err != nil || !strings.Contains(stdout, "Put back the Claude Code plugins: crit@example-market on\n") ||
+		!strings.Contains(stderr, "warning: "+pluginsWarning) {
+		t.Errorf("uninstall = %q, stderr %q, %v", stdout, stderr, err)
 	}
 
 	if got := readFile(t, path); got != userSettings {
