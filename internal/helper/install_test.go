@@ -27,14 +27,12 @@ esac
 if [ "$(uname)" = Darwin ]; then
 	out=$(/usr/bin/stat "$@")
 else
-	[ "$1 $2" = "-f %u %Lp" ] || exit 64
-	out=$(/usr/bin/stat -c '%u %a' "$path")
+	[ "$1 $2 $3" = "-L -f %u %Lp" ] || exit 64
+	out=$(/usr/bin/stat -L -c '%u %a' "$path")
 fi
 [ "${out% *}" = "$(id -u)" ] && out="0 ${out#* }"
 echo "$out"`,
-	"install": `[ "$1 $2 $3 $4" = "-o root -g wheel" ] || exit 64
-shift 4
-exec /usr/bin/install "$@"`,
+	"chown": `echo "$*" >>"$CHOWNED"`,
 	"visudo": `[ "$1" = -cf ] || exit 64
 cat "$2" >"$CHECKED" || exit 65
 [ -z "$VISUDO_REJECTS" ]`,
@@ -46,8 +44,9 @@ type fakeRoot struct {
 	t    *testing.T
 	root string
 	bin  string
-	// checked is a copy of the rule visudo checked last.
-	checked string
+	// checked is a copy of the rule visudo checked last, and chowned holds the
+	// arguments of every chown.
+	checked, chowned string
 }
 
 func newFakeRoot(t *testing.T) fakeRoot {
@@ -59,7 +58,10 @@ func newFakeRoot(t *testing.T) fakeRoot {
 		t.Fatal(err)
 	}
 
-	r := fakeRoot{t: t, root: filepath.Join(dir, "root"), bin: filepath.Join(dir, "bin"), checked: filepath.Join(dir, "checked")}
+	r := fakeRoot{
+		t: t, root: filepath.Join(dir, "root"), bin: filepath.Join(dir, "bin"),
+		checked: filepath.Join(dir, "checked"), chowned: filepath.Join(dir, "chowned"),
+	}
 	r.mkdir("/usr/local", 0o755)
 	r.mkdir("/etc/sudoers.d", 0o755)
 
@@ -98,7 +100,13 @@ func (r fakeRoot) mkdir(p string, mode os.FileMode) {
 func (r fakeRoot) run(script string, env []string, args ...string) (int, string) {
 	r.t.Helper()
 
+	const path = "PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"
+	if !strings.Contains(script, path) {
+		r.t.Fatal("the script doesn't set PATH")
+	}
+
 	script = strings.NewReplacer(
+		path, "PATH="+r.bin+":/usr/bin:/bin\n",
 		"/usr/local", r.path("/usr/local"),
 		"/etc/sudoers.d", r.path("/etc/sudoers.d"),
 	).Replace(script)
@@ -106,7 +114,7 @@ func (r fakeRoot) run(script string, env []string, args ...string) (int, string)
 	var stderr bytes.Buffer
 
 	envArgs := append([]string{
-		"-i", "PATH=" + r.bin + ":/usr/bin:/bin", "ROOT=" + r.root, "CHECKED=" + r.checked, "NOT_ROOTS=", "VISUDO_REJECTS=",
+		"-i", "PATH=/usr/bin:/bin", "ROOT=" + r.root, "CHECKED=" + r.checked, "CHOWNED=" + r.chowned, "NOT_ROOTS=", "VISUDO_REJECTS=",
 	}, env...)
 	envArgs = append(envArgs, "/bin/sh", "-c", script, "specs-agentic-mode")
 
@@ -128,16 +136,7 @@ func (r fakeRoot) run(script string, env []string, args ...string) (int, string)
 func (r fakeRoot) install(script, rule []byte, env ...string) (int, string) {
 	r.t.Helper()
 
-	dir := r.t.TempDir()
-	scriptPath, rulePath := filepath.Join(dir, "helper"), filepath.Join(dir, "sudoers")
-
-	for path, data := range map[string][]byte{scriptPath: script, rulePath: rule} {
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-
-	return r.run(helper.InstallScript, env, scriptPath, rulePath)
+	return r.run(helper.InstallScript, env, string(script), string(rule))
 }
 
 // assertFile checks that the file at p holds exactly want, with mode.
@@ -160,14 +159,15 @@ func (r fakeRoot) assertFile(p string, want []byte, mode os.FileMode) {
 	}
 }
 
-// assertOnly checks that the files in the fake root are want and no others.
+// assertOnly checks that the files in the fake root are want and no others,
+// apart from links.
 func (r fakeRoot) assertOnly(want ...string) {
 	r.t.Helper()
 
 	var got []string
 
 	err := filepath.WalkDir(r.root, func(path string, e os.DirEntry, err error) error {
-		if err == nil && !e.IsDir() {
+		if err == nil && e.Type().IsRegular() {
 			got = append(got, strings.TrimPrefix(path, r.root))
 		}
 
@@ -208,6 +208,12 @@ func TestInstallScript(t *testing.T) {
 
 	if checked, err := os.ReadFile(r.checked); err != nil || !bytes.Equal(checked, rule) {
 		t.Errorf("visudo checked %q, %v; want the rule", checked, err)
+	}
+
+	want := "root:wheel " + r.path("/usr/local/libexec/.specs-agentic-mode-helper.new") +
+		" " + r.path("/etc/sudoers.d/.specs-agentic-mode.new") + "\n"
+	if chowned, err := os.ReadFile(r.chowned); err != nil || string(chowned) != want {
+		t.Errorf("chown got %q, %v; want %q", chowned, err, want)
 	}
 }
 
@@ -276,6 +282,80 @@ func TestInstallScript_RefusesAnUnsafeFolder(t *testing.T) {
 			code, stderr := r.install(helper.Script, sudoers(t), env...)
 			if code != 1 || !strings.Contains(stderr, r.path(tt.dir)+" must be owned by root and writable by root only") {
 				t.Errorf("install: exit %d, stderr %q; want a refusal that names %s", code, stderr, tt.dir)
+			}
+
+			r.assertOnly()
+		})
+	}
+}
+
+// link makes p a link to target, as the text of the link.
+func (r fakeRoot) link(target, p string) {
+	r.t.Helper()
+
+	if err := os.Symlink(target, r.path(p)); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestInstallScript_FollowsLinks(t *testing.T) {
+	r := newFakeRoot(t)
+	r.mkdir("/opt/a/libexec", 0o755)
+	r.link("../../opt/b", "/usr/local/libexec")
+	r.link(r.path("/opt/a/libexec")+"/", "/opt/b")
+
+	if code, stderr := r.install(helper.Script, sudoers(t)); code != 0 || stderr != "" {
+		t.Fatalf("install: exit %d, stderr %q", code, stderr)
+	}
+
+	r.assertOnly(helper.SudoersPath, "/opt/a/libexec/specs-agentic-mode-helper")
+	r.assertFile(helper.Path, helper.Script, 0o755)
+}
+
+func TestInstallScript_RefusesAnUnsafeLink(t *testing.T) {
+	tests := []struct {
+		name string
+		make func(r fakeRoot)
+		// refused is the folder the message names.
+		refused string
+	}{
+		{"to a folder others can write to", func(r fakeRoot) {
+			r.mkdir("/opt/open", 0o777)
+			r.link(r.path("/opt/open"), "/usr/local/libexec")
+		}, "/opt/open"},
+		{"in a parent", func(r fakeRoot) {
+			r.mkdir("/opt/open/libexec", 0o755)
+			r.mkdir("/opt/open", 0o775)
+
+			if err := os.Remove(r.path("/usr/local")); err != nil {
+				r.t.Fatal(err)
+			}
+
+			r.link(r.path("/opt/open"), "/usr/local")
+		}, "/opt/open"},
+		{"to a safe folder in one others can write to", func(r fakeRoot) {
+			r.mkdir("/opt/open/libexec", 0o755)
+			r.mkdir("/opt/open", 0o777)
+			r.link("../../opt/open/libexec", "/usr/local/libexec")
+		}, "/usr/local/../../opt/open"},
+		{"through a folder others can write to", func(r fakeRoot) {
+			r.mkdir("/opt/safe", 0o755)
+			r.mkdir("/opt/open", 0o777)
+			r.link(r.path("/opt/safe"), "/opt/open/link")
+			r.link(r.path("/opt/open/link"), "/usr/local/libexec")
+		}, "/opt/open"},
+		{"to nothing", func(r fakeRoot) { r.link("/nowhere", "/usr/local/libexec") }, "/usr/local/libexec"},
+		{"to itself", func(r fakeRoot) { r.link("libexec", "/usr/local/libexec") }, "/usr/local/libexec"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newFakeRoot(t)
+			tt.make(r)
+
+			code, stderr := r.install(helper.Script, sudoers(t))
+			if code != 1 || !strings.HasPrefix(stderr, r.root+tt.refused+" must be owned by root") {
+				t.Errorf("install: exit %d, stderr %q; want a refusal that names %s", code, stderr, tt.refused)
 			}
 
 			r.assertOnly()

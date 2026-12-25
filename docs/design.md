@@ -91,11 +91,16 @@ install` asks for it once, through `sudo`, and installs:
 - `/usr/local/libexec/specs-agentic-mode-helper`: a small POSIX shell script embedded in the binary, `root:wheel`
   `0755`, with a version line. It accepts only `pmset <-a|-b|-c> <key> <integer>…` for the base's keys and
   `disablesleep`, `ssh on|off`, `sleepnow`, `wake-at "<MM/dd/yy HH:mm:ss>"` and `wake-cancel` (for `pmset schedule
-  wake` with the owner `specs-agentic-mode`). `install` refuses when `/usr/local` or `/usr/local/libexec` is
-  writable by anyone but root: whoever can write there can replace the helper.
+  wake` with the owner `specs-agentic-mode`). `install` refuses when anyone but root owns or can write to a folder on
+  the way to it, from `/` to `/usr/local/libexec`: whoever can write there can replace the helper. It follows links,
+  and checks the folders on the way to where they lead as well.
 - `/etc/sudoers.d/specs-agentic-mode`, checked with `visudo -cf` before it's moved into place:
   `<user> ALL=(root) NOPASSWD: /usr/local/libexec/specs-agentic-mode-helper *`. The rule never points at the
   Homebrew binary: anything running as the user can replace that.
+
+`install` passes the text of both to the script that `sudo` runs, as arguments. In files, another program of the user
+could change them while `sudo` waits for the password. The script writes them in the folders only root can write to and
+then moves them into place. It sets its own `PATH`, since `sudo` may pass on the user's.
 
 `sam` runs the helper with `sudo -n`. `status` warns when the installed helper is older than the embedded one.
 

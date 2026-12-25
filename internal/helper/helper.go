@@ -47,36 +47,64 @@ func Sudoers(user string) ([]byte, error) {
 		user, Path), nil
 }
 
-// InstallScript is the shell script install runs as root, with the helper and
-// the sudoers rule in temporary files as $1 and $2. It refuses when anyone
-// but root can write where the helper goes, and checks the rule with visudo
-// before it's in place: a broken file in /etc/sudoers.d breaks sudo.
+// InstallScript is the shell script install runs as root, with the text of the
+// helper and of the sudoers rule as $1 and $2: in files, another program of the
+// user could change them while sudo waits for the password. It refuses when
+// anyone but root can write to a folder on the way to the helper, links
+// included, and checks the rule with visudo before it's in place: a broken file
+// in /etc/sudoers.d breaks sudo.
 const InstallScript = `set -eu
-umask 022
+` + rootPath + `umask 022
 helper=$1 rule=$2
-for dir in /usr/local /usr/local/libexec; do
-	[ -e "$dir" ] || continue
-	set -- $(stat -f '%u %Lp' "$dir")
-	if [ "$1" != 0 ] || [ $((0$2 & 022)) -ne 0 ]; then
-		echo "$dir must be owned by root and writable by root only: whoever can write there can replace the helper" >&2
-		exit 1
+refuse() {
+	echo "$1 must be owned by root and writable by root only: whoever can write there can replace the helper" >&2
+	exit 1
+}
+check() {
+	[ "$1" = / ] || check "$(dirname "$1")"
+	if [ ! -e "$1" ]; then
+		[ ! -L "$1" ] || refuse "$1"
+		return 0
 	fi
-done
+	if [ -L "$1" ]; then
+		target=$(readlink "$1")
+		case $target in
+		/*) ;;
+		*) target=$(dirname "$1")/$target ;;
+		esac
+		check "$(dirname "$target")/$(basename "$target")"
+	fi
+	found=$(stat -L -f '%u %Lp' "$1")
+	[ "${found% *}" = 0 ] && [ $((0${found#* } & 022)) -eq 0 ] || refuse "$1"
+}
+check /usr/local/libexec
 mkdir -p /usr/local/libexec
-new=/etc/sudoers.d/.specs-agentic-mode.new
-install -o root -g wheel -m 0440 "$rule" "$new"
-if ! visudo -cf "$new" >/dev/null; then
-	rm -f "$new"
+new_helper=/usr/local/libexec/.specs-agentic-mode-helper.new
+new_rule=/etc/sudoers.d/.specs-agentic-mode.new
+trap 'rm -f "$new_helper" "$new_rule"' EXIT
+rm -f "$new_helper" "$new_rule"
+printf '%s' "$helper" >"$new_helper"
+printf '%s' "$rule" >"$new_rule"
+chown root:wheel "$new_helper" "$new_rule"
+chmod 0755 "$new_helper"
+chmod 0440 "$new_rule"
+if ! visudo -cf "$new_rule" >/dev/null; then
 	echo "the sudoers rule doesn't pass visudo -c" >&2
 	exit 1
 fi
-install -o root -g wheel -m 0755 "$helper" ` + Path + `
-mv -f "$new" ` + SudoersPath + `
+mv -f "$new_helper" ` + Path + `
+mv -f "$new_rule" ` + SudoersPath + `
 `
 
 // UninstallScript is the shell script uninstall runs as root.
 const UninstallScript = `set -eu
-rm -f ` + SudoersPath + ` ` + Path + `
+` + rootPath + `rm -f ` + SudoersPath + ` ` + Path + `
+`
+
+// rootPath is the PATH of the scripts: sudo may pass on the user's, which can
+// start with a folder the user can write to.
+const rootPath = `PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 `
 
 func mustVersion(script []byte) int {
