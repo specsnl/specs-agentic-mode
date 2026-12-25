@@ -117,6 +117,10 @@ func TestClaudePlugins_ChangedByHand(t *testing.T) {
 			"claude-plugins is crit@example-market on, differs from profile server (crit@example-market off)",
 		},
 		{
+			"set to a list", listSettings,
+			`claude-plugins is crit@example-market ["^1.0.0"], differs from profile server (crit@example-market off)`,
+		},
+		{
 			"removed", "{\n  \"theme\": \"dark\"\n}\n",
 			"claude-plugins is crit@example-market not set, differs from profile server (crit@example-market off)",
 		},
@@ -356,5 +360,49 @@ func TestUse_ClaudeWriteFails(t *testing.T) {
 				t.Errorf("the settings after a round trip =\n%s", got)
 			}
 		})
+	}
+}
+
+// listSettings has an entry that is a list of versions.
+const listSettings = `{
+  "enabledPlugins": {
+    "crit@example-market": [
+      "^1.0.0"
+    ]
+  }
+}
+`
+
+// An entry that isn't true or false comes back as it was, and what sam set
+// keeps the format the chezmoi template in the docs reads.
+func TestUse_ClaudePluginList(t *testing.T) {
+	h := newHarness(t)
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(listSettings)
+	h.installed("laptop")
+
+	if _, stderr, err := h.run("use", "server"); err != nil || stderr != "" {
+		t.Fatalf("use server: %v, stderr %q", err, stderr)
+	}
+
+	if got := readFile(t, path); !strings.Contains(got, `"crit@example-market": false`) {
+		t.Errorf("the settings in server =\n%s", got)
+	}
+
+	if got := readFile(t, h.store().Path(state.ClaudeFile)); !strings.HasPrefix(got, `{
+  "applied": {
+    "crit@example-market": false
+  },
+`) {
+		t.Errorf("the record =\n%s", got)
+	}
+
+	stdout, _, err := h.run("use", "laptop")
+	if err != nil || !strings.Contains(stdout, `claude plugins: crit@example-market ["^1.0.0"]`+"\n") {
+		t.Errorf("use laptop = %q, %v", stdout, err)
+	}
+
+	if got := readFile(t, path); got != listSettings {
+		t.Errorf("the settings back in laptop =\n%s", got)
 	}
 }

@@ -7,6 +7,7 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,37 +41,54 @@ func (p Plugins) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// Changes is enabledPlugins entries to set: on, off, or nil to remove the
+// Entries are the plugins as enabledPlugins entries.
+func (p Plugins) Entries() Entries {
+	e := Entries{}
+	for id, enabled := range p {
+		e[id] = literal(enabled)
+	}
+
+	return e
+}
+
+// Entries is enabledPlugins entries as their raw JSON, since a value isn't
+// always true or false: a list of versions, for example. nil is no entry.
+type Entries map[string]json.RawMessage
+
+// Changes is enabledPlugins entries to set, as in Entries: nil removes the
 // entry.
-type Changes map[string]*bool
+type Changes map[string]json.RawMessage
 
 // String renders the changes sorted, e.g. "crit@market off, other@market not
 // set".
 func (c Changes) String() string {
 	parts := make([]string, 0, len(c))
 	for _, id := range slices.Sorted(maps.Keys(c)) {
-		parts = append(parts, id+" "+entry(c[id]))
+		parts = append(parts, id+" "+Entry(c[id]))
 	}
 
 	return strings.Join(parts, ", ")
 }
 
-// Entry renders an enabledPlugins entry: on, off, or "not set".
-func Entry(p Plugins, id string) string {
-	if v, ok := p[id]; ok {
-		return onOff(v)
-	}
-
-	return entry(nil)
-}
-
-func entry(v *bool) string {
-	if v == nil {
+// Entry renders an enabledPlugins entry: on, off, "not set", or any other
+// value as JSON on one line.
+func Entry(v json.RawMessage) string {
+	switch string(v) {
+	case "":
 		return "not set"
+	case "true", "false":
+		return onOff(isOn(v))
 	}
 
-	return onOff(*v)
+	var b bytes.Buffer
+	if json.Compact(&b, v) != nil {
+		return string(v)
+	}
+
+	return b.String()
 }
+
+func isOn(v json.RawMessage) bool { return string(v) == "true" }
 
 func onOff(b bool) string {
 	if b {
@@ -153,20 +171,40 @@ func Resolve(c config.Claude, installed []string) Plugins {
 // Record is what sam keeps about the entries it set.
 type Record struct {
 	// Applied is the entries sam set, as it set them.
-	Applied Plugins `json:"applied"`
+	Applied Plugins
 
-	// Saved is each entry's value from before sam set it, to put back; null
-	// for no entry.
-	Saved map[string]*bool `json:"saved"`
+	// Saved is each entry's value from before sam set it, to put back.
+	Saved Entries
 
 	// Previous is only there while a switch is under way: the entries going
 	// from one value sam set to another, with the first. See ahead.
+	Previous Plugins
+}
+
+// recordFile is a Record as JSON.
+type recordFile struct {
+	Applied Plugins `json:"applied"`
+
+	// Saved is null for no entry, and for one in SavedRaw.
+	Saved map[string]*bool `json:"saved"`
+
+	// SavedRaw is the saved entries that aren't true or false. A string keeps
+	// their JSON as it was, which encoding it again wouldn't, and leaves Saved
+	// as v0.1.0 reads it.
+	SavedRaw map[string]string `json:"saved_raw,omitempty"`
+
 	Previous Plugins `json:"previous,omitempty"`
 }
 
 // byHand reports whether the entry, one sam set, was changed since.
-func (r Record) byHand(live Plugins, id string) bool {
-	return !same(live, id, value(r.Applied, id)) && (value(r.Previous, id) == nil || !same(live, id, value(r.Previous, id)))
+func (r Record) byHand(live Entries, id string) bool {
+	for _, p := range []Plugins{r.Applied, r.Previous} {
+		if v, ok := p[id]; ok && bytes.Equal(live[id], literal(v)) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Plan works out a switch to the profile that wants these plugins, from the
@@ -177,16 +215,16 @@ func (r Record) byHand(live Plugins, id string) bool {
 // when the profile leaves it alone. One changed by hand is the user's choice:
 // a profile that leaves it alone keeps it, and one that sets it saves it to
 // put back later.
-func Plan(live Plugins, rec Record, want Plugins) (Changes, Record) {
+func Plan(live Entries, rec Record, want Plugins) (Changes, Record) {
 	changes := Changes{}
-	next := Record{Applied: Plugins{}, Saved: map[string]*bool{}}
+	next := Record{Applied: Plugins{}, Saved: Entries{}}
 
 	for id := range rec.Applied {
 		byHand := rec.byHand(live, id)
 
 		switch _, wanted := want[id]; {
 		case wanted && byHand:
-			next.Saved[id] = value(live, id)
+			next.Saved[id] = live[id]
 		case wanted:
 			next.Saved[id] = rec.Saved[id]
 		case !byHand:
@@ -196,15 +234,15 @@ func Plan(live Plugins, rec Record, want Plugins) (Changes, Record) {
 
 	for id, v := range want {
 		if _, done := rec.Applied[id]; !done {
-			next.Saved[id] = value(live, id)
+			next.Saved[id] = live[id]
 		}
 
 		next.Applied[id] = v
-		changes[id] = new(v)
+		changes[id] = literal(v)
 	}
 
 	for id, v := range changes {
-		if same(live, id, v) {
+		if bytes.Equal(live[id], v) {
 			delete(changes, id)
 		}
 	}
@@ -216,7 +254,7 @@ func Plan(live Plugins, rec Record, want Plugins) (Changes, Record) {
 // says. It has the user's own values whether or not that change happens: an
 // entry sam set stays in it until its saved value is back, and one going from
 // one value of sam's to another has both, so neither passes for the user's.
-func ahead(live Plugins, rec, next Record) Record {
+func ahead(live Entries, rec, next Record) Record {
 	r := Record{Applied: maps.Clone(next.Applied), Saved: maps.Clone(next.Saved), Previous: Plugins{}}
 
 	for id := range rec.Applied {
@@ -226,37 +264,20 @@ func ahead(live Plugins, rec, next Record) Record {
 
 		switch v, wanted := next.Applied[id]; {
 		case !wanted:
-			r.Applied[id] = live[id]
+			r.Applied[id] = isOn(live[id])
 			r.Saved[id] = rec.Saved[id]
-		case v != live[id]:
-			r.Previous[id] = live[id]
+		case v != isOn(live[id]):
+			r.Previous[id] = isOn(live[id])
 		}
 	}
 
 	return r
 }
 
-func value(p Plugins, id string) *bool {
-	if v, ok := p[id]; ok {
-		return &v
-	}
-
-	return nil
-}
-
-func same(p Plugins, id string, v *bool) bool {
-	cur, has := p[id]
-	if v == nil {
-		return !has
-	}
-
-	return has && cur == *v
-}
-
 // LoadRecord reads the record from the state directory; an empty one when
 // there is none.
 func LoadRecord(store state.Store) (Record, error) {
-	rec := Record{Applied: Plugins{}, Saved: map[string]*bool{}}
+	rec := Record{Applied: Plugins{}, Saved: Entries{}}
 
 	data, err := os.ReadFile(store.Path(state.ClaudeFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -267,16 +288,32 @@ func LoadRecord(store state.Store) (Record, error) {
 		return Record{}, fmt.Errorf("read the state: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &rec); err != nil {
+	var file recordFile
+	if err := json.Unmarshal(data, &file); err != nil {
 		return Record{}, fmt.Errorf("read the state: %s: %w", store.Path(state.ClaudeFile), err)
 	}
 
-	if rec.Applied == nil {
-		rec.Applied = Plugins{}
+	if file.Applied != nil {
+		rec.Applied = file.Applied
 	}
 
-	if rec.Saved == nil {
-		rec.Saved = map[string]*bool{}
+	rec.Previous = file.Previous
+
+	for id, v := range file.Saved {
+		rec.Saved[id] = nil
+		if v != nil {
+			rec.Saved[id] = literal(*v)
+		}
+	}
+
+	for id, raw := range file.SavedRaw {
+		// It goes into Claude Code's settings as it is.
+		if !json.Valid([]byte(raw)) {
+			return Record{}, fmt.Errorf("read the state: %s: the saved value of %s isn't valid JSON",
+				store.Path(state.ClaudeFile), id)
+		}
+
+		rec.Saved[id] = json.RawMessage(raw)
 	}
 
 	return rec, nil
@@ -294,7 +331,23 @@ func SaveRecord(store state.Store, rec Record) error {
 		return nil
 	}
 
-	data, err := json.MarshalIndent(rec, "", "  ")
+	file := recordFile{
+		Applied: rec.Applied, Saved: map[string]*bool{}, SavedRaw: map[string]string{}, Previous: rec.Previous,
+	}
+
+	for id, v := range rec.Saved {
+		file.Saved[id] = nil
+
+		switch string(v) {
+		case "":
+		case "true", "false":
+			file.Saved[id] = new(isOn(v))
+		default:
+			file.SavedRaw[id] = string(v)
+		}
+	}
+
+	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return fmt.Errorf("write the state: %w", err)
 	}

@@ -42,8 +42,9 @@ your own. Turn it off there in the project's `.claude/settings.local.json`.
 ## Switching back
 
 sam keeps each entry's value from before in `~/.local/state/specs-agentic-mode/claude-plugins.json`. Switching to a
-profile that leaves the plugin alone puts that value back, and so does `sam uninstall`. `sam status` lists the
-plugins the active profile turned off or on.
+profile that leaves the plugin alone puts that value back, and so does `sam uninstall`. That also goes for a value
+that isn't `true` or `false`, such as a list of versions. `sam status` lists the plugins the active profile turned off
+or on.
 
 A plugin you turn back on (or off) yourself while a profile is active, with `/plugin` for example, shows as a
 `claude-plugins` [difference]({{< ref "changes-made-by-hand.md" >}}), and stays your choice:
