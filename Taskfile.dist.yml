@@ -5,6 +5,7 @@ includes:
   dc: ./taskfiles/Taskfile.dc.yml
   docs: ./taskfiles/Taskfile.docs.yml
   md: ./taskfiles/Taskfile.md.yml
+  mod: ./taskfiles/Taskfile.mod.yml
   release: ./taskfiles/Taskfile.release.yml
   go:
     taskfile: ./taskfiles/Taskfile.go.yml
@@ -18,9 +19,10 @@ silent: true
 tasks:
 
   checkall:
-    desc: Run every check — the tidy check, golangci-lint, hadolint, the Go tests, the goreleaser check, and markdownlint
+    desc: Run every check — the tidy check, golangci-lint, hadolint, the Go tests, the Herdr mod's tests, the goreleaser check, and markdownlint
     summary: |
-      The full local check sequence: tidy:check, lint, lint:docker, test, release:check, md:check.
+      The full local check sequence: tidy:check, lint, lint:docker, test, mod:test,
+      release:check, md:check.
 
       Every step reports; none of them writes, except that a missing go.sum is
       created first. Run this before opening a pull request.
@@ -29,6 +31,7 @@ tasks:
       - task: lint
       - task: lint:docker
       - task: test
+      - task: mod:test
       - task: release:check
       - task: md:check
 

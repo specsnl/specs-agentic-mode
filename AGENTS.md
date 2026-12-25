@@ -23,7 +23,7 @@ Run `task --list` for the full set. The ones used most:
 
 | Command                | What it does                                                                                  |
 |------------------------|-----------------------------------------------------------------------------------------------|
-| `task checkall`        | Every check CI runs: `tidy:check`, `lint`, `lint:docker`, `test`, `release:check`, `md:check` |
+| `task checkall`        | CI runs: `tidy:check`, `lint`, `lint:docker`, `test`, `mod:test`, `release:check`, `md:check` |
 | `task tidy:check`      | `go mod tidy -diff` — fails if `go.mod`/`go.sum` are untidy                                   |
 | `task tidy`            | `go mod tidy`                                                                                 |
 | `task lint`            | `golangci-lint run` — the linters, and gofmt for unformatted files                            |
@@ -32,6 +32,7 @@ Run `task --list` for the full set. The ones used most:
 | `task lint:docker`     | `hadolint Dockerfile`                                                                         |
 | `task test`            | `go test -race ./...`                                                                         |
 | `task test:update`     | Rewrite the `testdata/*.golden` files from what the tests produce now; read the diff          |
+| `task mod:test`        | The Herdr mod's tests, `herdr/test/`, with Node's own test runner                             |
 | `task md:check`        | markdownlint over every Markdown file                                                         |
 | `task md:fix`          | Align Markdown tables, then apply autofixable rules                                           |
 | `task build`           | Build `./specs-agentic-mode` for this machine                                                 |
@@ -114,6 +115,10 @@ Rulesets.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
   (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`.
+- **The Herdr mod is tested outside Herdr**, in `herdr/test/`, so nothing of it is copied into Herdr with the mod. The
+  tests load `main.js` with stubs for the `herdr`, `gpui-kit` and `gpui-base` modules, and `FakeHerdr` in `fake.mjs`
+  answers the programs it runs and can hold one, to test what happens meanwhile. A function the mod newly imports from
+  `herdr` needs a stub in `stubs/herdr.mjs`. The mod and its tests have no dependencies.
 - **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
   checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
   can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`. The
@@ -144,7 +149,8 @@ Rulesets.
 specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 ├── herdr/
-│   └── agentic-mode/    # the Herdr mod: main.js and mod.json; `herdr-app check herdr/agentic-mode`
+│   ├── agentic-mode/    # the Herdr mod: main.js and mod.json; `herdr-app check herdr/agentic-mode`
+│   └── test/            # its tests, and the stand-in for Herdr they run it in
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
