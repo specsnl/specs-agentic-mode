@@ -158,6 +158,15 @@ type Record struct {
 	// Saved is each entry's value from before sam set it, to put back; null
 	// for no entry.
 	Saved map[string]*bool `json:"saved"`
+
+	// Previous is only there while a switch is under way: the entries going
+	// from one value sam set to another, with the first. See ahead.
+	Previous Plugins `json:"previous,omitempty"`
+}
+
+// byHand reports whether the entry, one sam set, was changed since.
+func (r Record) byHand(live Plugins, id string) bool {
+	return !same(live, id, value(r.Applied, id)) && (value(r.Previous, id) == nil || !same(live, id, value(r.Previous, id)))
 }
 
 // Plan works out a switch to the profile that wants these plugins, from the
@@ -172,9 +181,8 @@ func Plan(live Plugins, rec Record, want Plugins) (Changes, Record) {
 	changes := Changes{}
 	next := Record{Applied: Plugins{}, Saved: map[string]*bool{}}
 
-	for id, applied := range rec.Applied {
-		cur, has := live[id]
-		byHand := !has || cur != applied
+	for id := range rec.Applied {
+		byHand := rec.byHand(live, id)
 
 		switch _, wanted := want[id]; {
 		case wanted && byHand:
@@ -202,6 +210,30 @@ func Plan(live Plugins, rec Record, want Plugins) (Changes, Record) {
 	}
 
 	return changes, next
+}
+
+// ahead is the record to save before the settings change from live to what next
+// says. It has the user's own values whether or not that change happens: an
+// entry sam set stays in it until its saved value is back, and one going from
+// one value of sam's to another has both, so neither passes for the user's.
+func ahead(live Plugins, rec, next Record) Record {
+	r := Record{Applied: maps.Clone(next.Applied), Saved: maps.Clone(next.Saved), Previous: Plugins{}}
+
+	for id := range rec.Applied {
+		if rec.byHand(live, id) {
+			continue
+		}
+
+		switch v, wanted := next.Applied[id]; {
+		case !wanted:
+			r.Applied[id] = live[id]
+			r.Saved[id] = rec.Saved[id]
+		case v != live[id]:
+			r.Previous[id] = live[id]
+		}
+	}
+
+	return r
 }
 
 func value(p Plugins, id string) *bool {
@@ -271,8 +303,16 @@ func SaveRecord(store state.Store, rec Record) error {
 }
 
 // Switch changes the entries in the settings file at path for the profile
-// that wants these plugins, and records what it did. It returns the changes.
+// that wants these plugins, and records what it did. It returns the changes it
+// made, also with an error: then the settings changed, and only the record is
+// behind, which the next switch can work from.
 func Switch(path string, store state.Store, want Plugins) (Changes, error) {
+	return switchWith(path, store, want, Apply)
+}
+
+// switchWith is Switch with the write of the settings as a parameter, so the
+// tests can stop it halfway.
+func switchWith(path string, store state.Store, want Plugins, apply func(string, Changes) error) (Changes, error) {
 	live, err := ReadSettings(path)
 	if err != nil {
 		return nil, err
@@ -285,7 +325,19 @@ func Switch(path string, store state.Store, want Plugins) (Changes, error) {
 
 	changes, next := Plan(live, rec, want)
 
-	if err := Apply(path, changes); err != nil {
+	if len(changes) == 0 {
+		return nil, SaveRecord(store, next)
+	}
+
+	if err := SaveRecord(store, ahead(live, rec, next)); err != nil {
+		return nil, err
+	}
+
+	if err := apply(path, changes); err != nil {
+		if undo := SaveRecord(store, rec); undo != nil {
+			return nil, fmt.Errorf("%w; %w", err, undo)
+		}
+
 		return nil, err
 	}
 
