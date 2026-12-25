@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 )
@@ -304,6 +305,34 @@ func ParseClamshell(out []byte) Lid {
 	}
 
 	return Lid{Present: true, Closed: string(m[1]) == "Yes"}
+}
+
+var hidIdleTime = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
+
+// ParseIdle parses `ioreg -r -c IOHIDSystem`: the nanoseconds since the last
+// input.
+func ParseIdle(out []byte) (time.Duration, error) {
+	m := hidIdleTime.FindSubmatch(out)
+	if m == nil {
+		return 0, fmt.Errorf("ioreg -c IOHIDSystem: %w: no HIDIdleTime", ErrParse)
+	}
+
+	ns, err := strconv.ParseInt(string(m[1]), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("ioreg -c IOHIDSystem: %w: HIDIdleTime %s", ErrParse, m[1])
+	}
+
+	return time.Duration(ns), nil
+}
+
+// ReadIdle returns the time since the last keyboard, mouse or trackpad input.
+func (r Reader) ReadIdle(ctx context.Context) (time.Duration, error) {
+	out, err := r.Runner.Output(ctx, infra.Command{Name: IOReg, Args: []string{"-r", "-c", "IOHIDSystem", "-d", "1"}})
+	if err != nil {
+		return 0, fmt.Errorf("read the time since the last input: %w", err)
+	}
+
+	return ParseIdle(out)
 }
 
 // Ifconfig is ifconfig, by absolute path.

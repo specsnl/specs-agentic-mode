@@ -50,8 +50,9 @@ profiles:
       switch_back: false
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
-    # up every wake_every_minutes (1 to 1440) to check for power. With the lid
-    # open the Mac stays awake: somebody is using it.
+    # up every wake_every_minutes (1 to 1440) to check for power. It stays
+    # awake while somebody uses it: the lid is open, and it was opened or there
+    # was input in the last 5 minutes.
     power_cut:
       max_minutes: 240
       min_battery_percent: 20

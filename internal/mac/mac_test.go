@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -103,6 +104,39 @@ func TestParseClamshell(t *testing.T) {
 		}
 	}
 }
+
+func TestReader_ReadIdle(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		out     []byte
+		err     error
+		want    time.Duration
+		wantErr error
+	}{
+		{name: "idle", out: fixture(t, "ioreg-idle.txt"), want: 13207455569708 * time.Nanosecond},
+		{name: "in use", out: []byte(`"HIDIdleTime" = 0`)},
+		{name: "missing", out: fixture(t, "ioreg-none.txt"), wantErr: mac.ErrParse},
+		{name: "too large", out: []byte(`"HIDIdleTime" = 99999999999999999999`), wantErr: mac.ErrParse},
+		{name: "failed", err: errFailed, wantErr: errFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+				if got := c.Command.String(); got != "/usr/sbin/ioreg -r -c IOHIDSystem -d 1" {
+					t.Errorf("ran %s", got)
+				}
+
+				return tt.out, tt.err
+			}}
+
+			got, err := mac.Reader{Runner: runner}.ReadIdle(t.Context())
+			if got != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("ReadIdle = %v, %v; want %v, %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+var errFailed = errors.New("failed")
 
 // Read runs the programs by absolute path, and needs no root.
 func TestReader_Read(t *testing.T) {

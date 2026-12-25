@@ -34,6 +34,11 @@ type env struct {
 	adapters []string
 	gateways []string
 
+	// idle is the time since the last input, and idleErr fails reading it.
+	idle      time.Duration
+	idleErr   error
+	idleReads int
+
 	// cut is the saved power cut; loadErr and saveErr fail reading and saving
 	// it.
 	cut              *state.PowerCut
@@ -123,6 +128,12 @@ func (e *env) SavePowerCut(c *state.PowerCut) error {
 }
 
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
+
+func (e *env) Idle(context.Context) (time.Duration, error) {
+	e.idleReads++
+
+	return e.idle, e.idleErr
+}
 
 func (e *env) Gateways(context.Context) ([]string, error) { return e.gateways, nil }
 
@@ -510,8 +521,8 @@ func asleep(t *testing.T, yaml string) (*env, *watch.Watcher, *clock) {
 	return e, w, c
 }
 
-// An open lid is somebody at the Mac: it stays awake, with a wake-up pending
-// for when the lid closes, which sleeps it before the watcher sees it.
+// Somebody opened the lid and uses the Mac: it stays awake, with a wake-up
+// pending for when the lid closes, which sleeps it before the watcher sees it.
 func TestPowerCut_LidOpenedWhileAsleep(t *testing.T) {
 	e, w, c := asleep(t, serverWithPowerCut)
 
@@ -547,7 +558,216 @@ func TestPowerCut_LidOpenedWhileAsleep(t *testing.T) {
 	check(t, w, e)
 }
 
-// max_minutes and min_battery_percent wait for the lid to close.
+// watchFor checks every 30 seconds for d, and fails when a check does
+// something.
+func watchFor(t *testing.T, w *watch.Watcher, e *env, c *clock, d time.Duration) {
+	t.Helper()
+
+	for range d / (30 * time.Second) {
+		c.advance(30 * time.Second)
+		check(t, w, e)
+	}
+}
+
+// asleepOpen is asleep for a server with its lid open that nobody uses.
+func asleepOpen(t *testing.T) (*env, *watch.Watcher, *clock) {
+	t.Helper()
+
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.idle = 24 * time.Hour
+	w, c, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+	watchFor(t, w, e, c, time.Hour-30*time.Second)
+
+	if e.idleReads != 0 {
+		t.Errorf("read the last input %d times before the cut was over", e.idleReads)
+	}
+
+	c.advance(30 * time.Second)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+
+	return e, w, c
+}
+
+// With the lid open and nobody there, a cut goes as with the lid closed.
+func TestPowerCut_LidOpenUnused(t *testing.T) {
+	e, w, c := asleepOpen(t)
+
+	// The check comes up to interval_seconds after the scheduled wake-up.
+	c.advance(30*time.Minute + 20*time.Second)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:00:20",
+		"helper sleepnow",
+	)
+
+	c.advance(30 * time.Minute)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+}
+
+// Input after the Mac slept keeps it awake, with a wake-up pending; 5 minutes
+// after the last input it sleeps again.
+func TestPowerCut_UsedAfterSleeping(t *testing.T) {
+	e, w, c := asleepOpen(t)
+
+	c.advance(30 * time.Minute)
+
+	e.idle = 0
+
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+	watchFor(t, w, e, c, 10*time.Minute)
+
+	e.idle = 5*time.Minute - time.Second
+
+	check(t, w, e)
+
+	e.idle = 5 * time.Minute
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:10:00",
+		"helper sleepnow",
+	)
+}
+
+// A lid that closes and opens again while the Mac sleeps shows only in when the
+// Mac woke, before or after its scheduled wake-up.
+func TestPowerCut_WokenBySomebody(t *testing.T) {
+	for _, tt := range []struct {
+		after time.Duration
+		want  []string
+	}{
+		{10 * time.Second, nil},
+		{10 * time.Minute, nil},
+		{2 * time.Hour, []string{"helper wake-cancel", "helper wake-at 01/01/27 01:30:00"}},
+	} {
+		t.Run(tt.after.String(), func(t *testing.T) {
+			e, w, c := asleepOpen(t)
+
+			c.advance(tt.after)
+			check(t, w, e, tt.want...)
+			watchFor(t, w, e, c, 5*time.Minute-30*time.Second)
+
+			c.advance(30 * time.Second)
+			check(t, w, e,
+				"helper wake-cancel",
+				"helper wake-at "+c.now.Add(30*time.Minute).Format(watch.WakeLayout),
+				"helper sleepnow",
+			)
+		})
+	}
+}
+
+// A check that still runs while the Mac falls asleep doesn't hide that somebody
+// woke it later.
+func TestPowerCut_WokenAfterALateCheck(t *testing.T) {
+	e, w, c := asleepOpen(t)
+
+	c.advance(2 * time.Second)
+	check(t, w, e)
+
+	c.advance(10 * time.Minute)
+	check(t, w, e)
+	watchFor(t, w, e, c, 4*time.Minute)
+}
+
+// Opening the lid counts for 5 minutes, also without any input.
+func TestPowerCut_LidOpenedWithoutInput(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+	e.idle = 24 * time.Hour
+
+	c.advance(30 * time.Minute)
+
+	e.live.Lid.Closed = false
+
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+	watchFor(t, w, e, c, 5*time.Minute-30*time.Second)
+
+	c.advance(30 * time.Second)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:05:00",
+		"helper sleepnow",
+	)
+}
+
+// A new watcher can't know whether somebody just opened the lid.
+func TestPowerCut_RestartWithTheLidOpen(t *testing.T) {
+	e, _, c := asleepOpen(t)
+
+	c.advance(30 * time.Minute)
+
+	w := restarted(e, c)
+
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+	watchFor(t, w, e, c, 5*time.Minute-30*time.Second)
+
+	c.advance(30 * time.Second)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:05:00",
+		"helper sleepnow",
+	)
+}
+
+// Without the time of the last input, an open lid counts as use; the log says
+// why once, until it can be read again.
+func TestPowerCut_LastInputUnknown(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.idleErr = errors.New("ioreg failed")
+	w, c, log := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+	watchFor(t, w, e, c, 2*time.Hour)
+
+	if n := strings.Count(log.String(), "staying awake while the lid is open: ioreg failed"); n != 1 {
+		t.Errorf("logged the failure %d times:\n%s", n, log)
+	}
+
+	e.idle, e.idleErr = 24*time.Hour, nil
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+}
+
+// With the lid closed, input doesn't count and isn't read.
+func TestPowerCut_InputWithTheLidClosed(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+
+	c.advance(30 * time.Minute)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:00:00",
+		"helper sleepnow",
+	)
+
+	if e.idleReads != 0 {
+		t.Errorf("read the last input %d times", e.idleReads)
+	}
+}
+
+// max_minutes and min_battery_percent wait while somebody uses the Mac.
 func TestPowerCut_LidOpen(t *testing.T) {
 	e := newEnv(t, serverWithPowerCut, "server")
 	w, c, _ := newWatcher(e)

@@ -21,6 +21,14 @@ import (
 // WakeLayout is the date pmset schedule wake takes: MM/dd/yy HH:mm:ss.
 const WakeLayout = "01/02/06 15:04:05"
 
+// inUseFor is how long a Mac with its lid open counts as in use after the last
+// sign of it.
+const inUseFor = 5 * time.Minute
+
+// checkSlack is how much later than planned a check, or earlier a scheduled
+// wake-up, can come.
+const checkSlack = 30 * time.Second
+
 // Snapshot is what a check works from.
 type Snapshot struct {
 	Config config.Config
@@ -51,6 +59,9 @@ type Env interface {
 	// Gateways returns the MAC addresses of the routers of the networks the
 	// Mac is on.
 	Gateways(ctx context.Context) ([]string, error)
+
+	// Idle returns the time since the last keyboard, mouse or trackpad input.
+	Idle(ctx context.Context) (time.Duration, error)
 
 	// Switch applies a profile, as `sam use --force` does, and returns the
 	// settings the Mac now has. back is the switch to undo later, or nil.
@@ -106,6 +117,19 @@ type Watcher struct {
 	// succeeded; empty without one.
 	sleepDue string
 
+	// lastCheck is when the last check began, lidOpen whether it found the lid
+	// open, and asleep whether it slept the Mac for a power cut.
+	lastCheck time.Time
+	lidOpen   bool
+	asleep    bool
+
+	// usedAt is when a check last saw that somebody came to the Mac, apart from
+	// input, which macOS keeps the time of.
+	usedAt time.Time
+
+	// idleUnknown is set while the time since the last input can't be read.
+	idleUnknown bool
+
 	lastDiffs string
 }
 
@@ -134,6 +158,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 		return err
 	}
 
+	w.noteUse(snap.Live.Lid)
 	w.interval = snap.Config.Watch.Interval()
 
 	if snap.Active == nil {
@@ -423,8 +448,7 @@ func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State
 
 // powerCut keeps the Mac running on battery until max_minutes have passed or
 // the battery runs below min_battery_percent, then sleeps it with a wake-up, at
-// every check that finds it awake again. An open lid means somebody is there,
-// so then it stays awake.
+// every check that finds it awake again. While somebody uses it, it stays awake.
 func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut, live mac.State) error {
 	now := w.wall()
 
@@ -446,7 +470,7 @@ func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut
 		return nil
 	}
 
-	if !live.Lid.Closed {
+	if w.inUse(ctx, live.Lid) {
 		return w.keepWakeUp(ctx, pc)
 	}
 
@@ -471,7 +495,55 @@ func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut
 		}
 	}
 
-	return w.Env.Helper(ctx, "sleepnow")
+	if err := w.Env.Helper(ctx, "sleepnow"); err != nil {
+		return err
+	}
+
+	w.asleep = true
+
+	return nil
+}
+
+// noteUse notes in usedAt that somebody came to the Mac: they opened the lid,
+// or woke the Mac. Neither has to count as input. A new watcher doesn't know
+// what came before it, so an open lid at its first check counts too.
+func (w *Watcher) noteUse(lid mac.Lid) {
+	now := w.wall()
+
+	// A lid that closed and opened again while the Mac slept shows no change.
+	slept := w.asleep || now.Sub(w.lastCheck) > w.Interval()+checkSlack
+	scheduled := !now.Before(w.wakeAt.Add(-checkSlack)) && !now.After(w.wakeAt.Add(w.Interval()+checkSlack))
+
+	if !lid.Closed && (!w.lidOpen || slept && !scheduled) {
+		w.usedAt = now
+	}
+
+	w.lastCheck = now
+	w.lidOpen = !lid.Closed
+	w.asleep = false
+}
+
+// inUse reports whether somebody is at the Mac: the lid is open, with a sign of
+// use in the last inUseFor. An open lid alone isn't one: it also cools better.
+// When the last input can't be read, an open lid counts as in use.
+func (w *Watcher) inUse(ctx context.Context, lid mac.Lid) bool {
+	if lid.Closed {
+		return false
+	}
+
+	// Negative after the clock was set back; then only the input counts.
+	if since := w.wall().Sub(w.usedAt); since >= 0 && since < inUseFor {
+		return true
+	}
+
+	idle, err := w.Env.Idle(ctx)
+	if err != nil && !w.idleUnknown {
+		w.logf("staying awake while the lid is open: %v", err)
+	}
+
+	w.idleUnknown = err != nil
+
+	return err != nil || idle < inUseFor
 }
 
 // scheduleWakeUp schedules the next wake-up of a power cut, instead of the one

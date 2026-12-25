@@ -38,8 +38,9 @@ profile:
 - away: on battery without the cabled adapter, watch.away_checks times in a
   row (2 by default), watch.interval_seconds apart: switches;
 - power_cut: on battery with the adapter still there: keeps running, then
-  sleeps with a wake-up while the lid is closed, and applies the profile again
-  when the power is back;
+  sleeps with a wake-up, and applies the profile again when the power is back.
+  It stays awake while somebody uses it: the lid is open, and it was opened or
+  there was input in the last 5 minutes;
 - low_battery: on battery below the percentage: switches;
 - switch_back on away or low_battery: switches back once the reason is gone;
 - network: on joining a network, told by its router's MAC address: switches;
@@ -149,6 +150,11 @@ func (e watchEnv) SavePowerCut(c *state.PowerCut) error {
 
 func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadAdapters(ctx)
+}
+
+// Idle asks the Mac for the time since the last input.
+func (e watchEnv) Idle(ctx context.Context) (time.Duration, error) {
+	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadIdle(ctx)
 }
 
 // Switch applies the profile like `sam use --force`: an automatic switch
