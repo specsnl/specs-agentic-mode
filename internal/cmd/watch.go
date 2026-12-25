@@ -34,7 +34,8 @@ profile:
 - away: on battery without the cabled adapter, watch.away_checks times in a
   row (2 by default): switches;
 - power_cut: on battery with the adapter still there: keeps running, then
-  sleeps with a wake-up, and applies the profile again when the power is back;
+  sleeps with a wake-up while the lid is closed, and applies the profile again
+  when the power is back;
 - low_battery: on battery below the percentage: switches;
 - switch_back on away or low_battery: switches back once the reason is gone;
 - network: on joining a network, told by its router's MAC address: switches;

@@ -7,13 +7,13 @@ weight: 6
 logged in. It checks the Mac on every power source change and every `watch.interval_seconds` (30 by default), and
 acts on the active profile:
 
-| Setting                      | When                                                                                              | Does                                                                                                |
-|------------------------------|---------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `away`                       | on battery, and no interface has `adapter_mac`, `watch.away_checks` times in a row (2 by default) | switches to `switch_to`                                                                             |
-| `power_cut`                  | on battery, and the adapter is still there                                                        | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps and wakes up now and then |
-| `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                             |
-| `network`                    | the Mac joins a network in the list, told by its router's MAC address                             | switches to that network's `switch_to`                                                              |
-| `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                        |
+| Setting                      | When                                                                                              | Does                                                                                                                    |
+|------------------------------|---------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|
+| `away`                       | on battery, and no interface has `adapter_mac`, `watch.away_checks` times in a row (2 by default) | switches to `switch_to`                                                                                                 |
+| `power_cut`                  | on battery, and the adapter is still there                                                        | keeps running; after `max_minutes` or below `min_battery_percent`, sleeps with the lid closed and wakes up now and then |
+| `low_battery`                | on battery, below `min_battery_percent`                                                           | switches to `switch_to`                                                                                                 |
+| `network`                    | the Mac joins a network in the list, told by its router's MAC address                             | switches to that network's `switch_to`                                                                                  |
+| `lid_closed: awake_on_power` | the power source changes                                                                          | `disablesleep` on with power, off on battery                                                                            |
 
 A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. What it does goes to
 `~/Library/Logs/specs-agentic-mode/watch.log`.
@@ -102,9 +102,17 @@ nobody can reach it. So with `power_cut`:
 2. Then the watcher schedules a wake-up `wake_every_minutes` from now (`pmset schedule wake`, owned by
    `specs-agentic-mode`), turns lid-closed sleep back on, and sleeps the Mac. macOS has no "wake every N minutes",
    so the watcher chains single wake-ups.
-3. On waking, with the power back: it cancels the pending wake-ups and applies the profile again, so the Mac stays
-   awake. The network and the VPN reconnect by themselves.
+3. On waking, with the power back: it applies the profile again, so the Mac stays awake, and cancels the pending
+   wake-ups. The network and the VPN reconnect by themselves.
 4. Still on battery: the next wake-up, and back to sleep.
+
+It only sleeps a Mac with the lid closed: an open lid means somebody is using it. Open the lid during a power cut and
+the Mac stays awake; close it again and it goes back to sleep, with a wake-up. So a server that stands with its lid
+open runs until the battery is flat.
+
+A `sam use` of another profile ends the power cut: the watcher cancels the wake-ups and leaves the Mac to that
+profile. Taking the Mac along ends it too: without its adapter, `away` switches as usual, also after the Mac slept.
+Turning `power_cut` off in the config applies the profile again without it.
 
 A scheduled wake-up with the lid closed can be a short background wake in which the watcher doesn't get to run. If
 your Mac doesn't come back from a power cut that way, use Wake for network access as well: `womp`, on by default on
