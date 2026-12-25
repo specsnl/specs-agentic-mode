@@ -1,5 +1,6 @@
 // Package state is sam's state directory, $XDG_STATE_HOME/specs-agentic-mode:
-// the base, the active profile, and the Claude Code plugins sam set.
+// the base, the active profile, the power cut the watcher is riding out, and
+// the Claude Code plugins sam set.
 package state
 
 import (
@@ -20,6 +21,10 @@ import (
 const (
 	BaseFile   = "base.json"
 	ActiveFile = "active.json"
+
+	// PowerCutFile is the power cut the watcher is riding out, while there is
+	// one.
+	PowerCutFile = "power-cut.json"
 
 	// ClaudeFile is the Claude Code plugin entries sam set, and their values
 	// from before.
@@ -81,6 +86,20 @@ type SwitchBack struct {
 	Reason string `json:"reason"`
 }
 
+// PowerCut is a power cut the watcher rides out, from the first check on
+// battery until the power is back, another profile is active, or the profile
+// has no power_cut any more.
+type PowerCut struct {
+	// Profile is the profile whose power_cut started it.
+	Profile string `json:"profile"`
+
+	Since time.Time `json:"since"`
+
+	// Slept is set once the cut sends the Mac to sleep, with a wake-up
+	// scheduled and lid-closed sleep on: both have to be undone at its end.
+	Slept bool `json:"slept"`
+}
+
 // Path is the path of a file in the state directory.
 func (s Store) Path(name string) string { return filepath.Join(s.Dir, name) }
 
@@ -119,6 +138,34 @@ func (s Store) LoadActive() (Active, bool, error) {
 
 // SaveActive writes the active profile.
 func (s Store) SaveActive(a Active) error { return s.write(ActiveFile, a) }
+
+// LoadPowerCut reads the power cut; nil without one.
+func (s Store) LoadPowerCut() (*PowerCut, error) {
+	var c PowerCut
+
+	if err := s.read(PowerCutFile, &c); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+
+		return nil, err
+	}
+
+	return &c, nil
+}
+
+// SavePowerCut writes the power cut, or removes it when c is nil.
+func (s Store) SavePowerCut(c *PowerCut) error {
+	if c != nil {
+		return s.write(PowerCutFile, c)
+	}
+
+	if err := os.Remove(s.Path(PowerCutFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the power cut: %w", err)
+	}
+
+	return nil
+}
 
 // Remove deletes the state directory.
 func (s Store) Remove() error {

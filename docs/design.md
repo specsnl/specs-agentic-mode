@@ -147,6 +147,12 @@ A power cut belongs to the profile it began in, and ends when the power is back,
 profile has no `power_cut` any more. Once it has sent the Mac to sleep, it does so again at every check that finds the
 Mac awake on battery, but only with the lid closed: an open lid means somebody is there. `away` goes first, so a Mac
 taken along while it slept still switches.
+
+The power cut is in `power-cut.json` in the state directory: its profile, when it began, and whether it sent the Mac to
+sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,
+so a watcher that starts at any point in between finishes the cut. The watcher itself works from memory: a file it
+can't write is logged and tried again, and one it can't read counts as a cut that slept the Mac.
+
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
 `low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:
@@ -241,7 +247,7 @@ specs-agentic-mode/
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
-    ├── state/       # the state directory: the base, the active profile
+    ├── state/       # the state directory: the base, the active profile, the power cut
     ├── helper/      # the embedded root helper and the sudoers rule
     ├── launchd/     # the watcher's launchd agent
     ├── claude/      # the Claude Code plugins in Claude Code's settings

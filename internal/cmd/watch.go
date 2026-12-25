@@ -115,6 +115,24 @@ func (e watchEnv) Load(ctx context.Context) (watch.Snapshot, error) {
 	return snap, nil
 }
 
+func (e watchEnv) LoadPowerCut() (*state.PowerCut, error) {
+	store, err := state.Open(e.d.env)
+	if err != nil {
+		return nil, err
+	}
+
+	return store.LoadPowerCut()
+}
+
+func (e watchEnv) SavePowerCut(c *state.PowerCut) error {
+	store, err := state.Open(e.d.env)
+	if err != nil {
+		return err
+	}
+
+	return store.SavePowerCut(c)
+}
+
 func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadAdapters(ctx)
 }
