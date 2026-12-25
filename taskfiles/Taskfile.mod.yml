@@ -1,6 +1,10 @@
 # https://taskfile.dev
 version: "3"
 
+vars:
+  # Expanded by the shell.
+  MOD_DIR: ${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/agentic-mode
+
 tasks:
 
   test:
@@ -9,3 +13,31 @@ tasks:
       - task: :dc:run:node
         vars:
           SUB_CMD: "node --test 'herdr/test/*.test.mjs'"
+
+  # These run on the host: herdr-app and Herdr's folder are only there.
+
+  install:
+    desc: Install the Herdr mod from this checkout into Herdr on this Mac, or update it
+    summary: |
+      Checks the mod with herdr-app, and makes mods/agentic-mode in Herdr's folder,
+      $HERDR_APP_HOME or ~/.config/herdr-app, the same as herdr/agentic-mode. An
+      open Herdr reloads the mod.
+    preconditions:
+      - sh: command -v herdr-app
+        msg: "herdr-app isn't on the PATH: install Herdr from https://herdr.dev first"
+    cmds:
+      - herdr-app check herdr/agentic-mode
+      - mkdir -p "{{ .MOD_DIR }}"
+      # Without the files that herdr-app writes next to a mod. -I also saves files
+      # that are the same, so installing again reloads the mod.
+      - rsync -rI --delete --exclude '*.d.ts' --exclude jsconfig.json herdr/agentic-mode/ "{{ .MOD_DIR }}/"
+      - echo "Installed the mod in {{ .MOD_DIR }}"
+
+  remove:
+    desc: Remove the mod from Herdr
+    summary: |
+      Removes mods/agentic-mode from Herdr's folder. The bar's block stays in your
+      layout; docs/content/docs/herdr-mod.md says how to delete it.
+    cmds:
+      - rm -rf "{{ .MOD_DIR }}"
+      - echo "Removed {{ .MOD_DIR }}; the bar's block stays in your layout"
