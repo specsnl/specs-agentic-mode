@@ -73,6 +73,10 @@ func TestInstall(t *testing.T) {
 		t.Errorf("plist = %s, %v; want the Homebrew link, not the Caskroom", plist, err)
 	}
 
+	if strings.Contains(string(plist), "EnvironmentVariables") {
+		t.Errorf("the plist sets variables the shell doesn't: %s", plist)
+	}
+
 	if calls := h.mac.HelperCalls(); calls != nil {
 		t.Errorf("install changed settings: %q", calls)
 	}
@@ -159,6 +163,36 @@ func TestInstall_SudoFails(t *testing.T) {
 
 	if _, _, err := h.run("install"); err == nil || !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("install = %v, want the sudo failure", err)
+	}
+}
+
+// The watcher uses the directories of the shell that ran install.
+func TestInstall_WatcherDirectories(t *testing.T) {
+	h := newHarness(t)
+	h.env["XDG_STATE_HOME"] = filepath.Join(h.home, "a & b")
+	h.env["CLAUDE_CONFIG_DIR"] = filepath.Join(h.home, "claude")
+	h.env["XDG_CONFIG_HOME"] = "relative"
+
+	if _, _, err := h.run("install"); err != nil {
+		t.Fatal(err)
+	}
+
+	plist, err := os.ReadFile(launchd.PlistPath(h.home))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		"<key>XDG_STATE_HOME</key>\n\t\t<string>" + h.home + "/a &amp; b</string>",
+		"<key>CLAUDE_CONFIG_DIR</key>\n\t\t<string>" + h.home + "/claude</string>",
+	} {
+		if !strings.Contains(string(plist), want) {
+			t.Errorf("the plist lacks %q:\n%s", want, plist)
+		}
+	}
+
+	if strings.Contains(string(plist), "XDG_CONFIG_HOME") {
+		t.Errorf("the plist has a relative XDG_CONFIG_HOME:\n%s", plist)
 	}
 }
 

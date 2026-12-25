@@ -47,8 +47,11 @@ func newInstallCmd(d deps) *cobra.Command {
   rule ` + helper.SudoersPath + `, which lets you run the
   helper, and nothing else, without a password.
 - Writes and starts the watcher's launchd agent, which runs ` + "`sam watch`" + `.
+  It gets the XDG_CONFIG_HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR of the
+  shell you run this in.
 
-Run it again to update the helper after an upgrade.`,
+Run it again to update the helper after an upgrade, or after changing one of
+those variables.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			name, uid, err := d.currentUser()
@@ -251,6 +254,24 @@ func bootstrap(cmd *cobra.Command, runner infra.Runner, domain, plist string) er
 	}
 }
 
+// agentVariables are the environment variables that say where sam's and Claude
+// Code's files are.
+var agentVariables = []string{"CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
+
+// agentEnv is the directories the watcher takes over from this shell. A value
+// that isn't absolute is left out: sam ignores it here too.
+func (d deps) agentEnv() map[string]string {
+	env := map[string]string{}
+
+	for _, key := range agentVariables {
+		if value := d.env(key); filepath.IsAbs(value) {
+			env[key] = value
+		}
+	}
+
+	return env
+}
+
 // writeAgent writes the watcher's launchd agent, and returns its path.
 func (d deps) writeAgent() (string, error) {
 	home, err := xdg.Home(d.env)
@@ -271,7 +292,8 @@ func (d deps) writeAgent() (string, error) {
 		}
 	}
 
-	if err := os.WriteFile(plist, launchd.Plist(launchd.Executable(exe), log), 0o644); err != nil { //nolint:gosec // launchd reads it
+	agent := launchd.Plist(launchd.Executable(exe), log, d.agentEnv())
+	if err := os.WriteFile(plist, agent, 0o644); err != nil { //nolint:gosec // launchd reads it
 		return "", fmt.Errorf("write the launchd agent: %w", err)
 	}
 

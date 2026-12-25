@@ -7,6 +7,11 @@ The config is `$XDG_CONFIG_HOME/specs-agentic-mode/specs-agentic-mode.yml`, `~/.
 default, also on macOS; `.yaml` works too. sam doesn't look in the working directory: the settings are per Mac, and
 the watcher runs from `/`.
 
+The watcher uses the `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR` of the shell that ran `sam install`,
+since launchd doesn't pass on your shell's environment. Run `sam install` again after changing one of them. Move the
+`specs-agentic-mode` directory along first when you change an `XDG_` one: without it sam finds no config, or no saved
+base.
+
 Without a file the defaults below apply. A file is merged with them per profile and key by key; a profile the
 defaults don't have starts empty, which is the base. An unknown key is an error, with its line, so a typo never
 passes as a setting that does nothing. Every command reads the file, so a mistake shows up on the next one.

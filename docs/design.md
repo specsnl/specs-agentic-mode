@@ -158,6 +158,10 @@ it can read. Only a router that wasn't there at the previous check counts, and t
 watcher has exited, and until then `bootstrap` fails with `5: Input/output error`. launchd kills the old one after 5
 seconds, so `install` keeps trying for 10.
 
+launchd doesn't give the agent the shell's environment, so `install` writes `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and
+`CLAUDE_CONFIG_DIR` into the plist's `EnvironmentVariables`, each only when it holds an absolute path, as everywhere
+in sam. A watcher that finds no installation logs that once, with the directory it looked in.
+
 ## The Herdr mod
 
 `herdr/agentic-mode/` is a Herdr mod: a bar with the active profile and its warnings, a menu, and a palette entry per
