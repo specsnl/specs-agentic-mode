@@ -143,6 +143,10 @@ the next one). It acts on the active profile's `away`, `power_cut` and `low_batt
 | Unplugged and taken along                  | yes        | no              | switches to `laptop`            |
 
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
+A power cut belongs to the profile it began in, and ends when the power is back, another profile is active, or the
+profile has no `power_cut` any more. Once it has sent the Mac to sleep, it does so again at every check that finds the
+Mac awake on battery, but only with the lid closed: an open lid means somebody is there. `away` goes first, so a Mac
+taken along while it slept still switches.
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
 `low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:

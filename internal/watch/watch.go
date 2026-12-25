@@ -77,13 +77,26 @@ type Watcher struct {
 	// interval is the config's watch.interval_seconds at the last check.
 	interval time.Duration
 
-	// cutSince is when the power cut began; zero without one.
-	cutSince time.Time
+	// cut is the power cut the active profile is riding out; nil without one.
+	cut *cut
 
-	// sleeping is set once a power cut has sent the Mac to sleep.
-	sleeping bool
+	// wakeAt is when the wake-up scheduled last is due.
+	wakeAt time.Time
 
 	lastDiffs string
+}
+
+// cut is a power cut, from the first check on battery until the power is back,
+// another profile is active, or the profile has no power_cut any more.
+type cut struct {
+	// profile is the profile whose power_cut started it.
+	profile string
+
+	since time.Time
+
+	// slept is set once the cut sends the Mac to sleep, with a wake-up
+	// scheduled and lid-closed sleep on: both have to be undone at its end.
+	slept bool
 }
 
 // Check looks at the Mac once and does what the active profile asks.
@@ -96,9 +109,18 @@ func (w *Watcher) Check(ctx context.Context) error {
 	w.interval = snap.Config.Watch.Interval()
 
 	if snap.Active == nil {
-		w.reset()
+		w.resetStreaks()
+		w.cut = nil
 
 		return nil
+	}
+
+	if w.cut != nil && w.cut.profile != snap.Active.Profile {
+		w.logf("%s is active: the power cut in %s is over", snap.Active.Profile, w.cut.profile)
+
+		if err := w.dropCut(ctx); err != nil {
+			return err
+		}
 	}
 
 	p, ok := snap.Config.Profiles[snap.Active.Profile]
@@ -112,13 +134,14 @@ func (w *Watcher) Check(ctx context.Context) error {
 	changed := w.lastSource != live.Supply.Source
 	w.lastSource = live.Supply.Source
 
-	// Power came back during a power cut that already put the Mac to sleep.
-	if !onBattery && !w.cutSince.IsZero() {
+	if w.cut != nil && !onBattery {
 		return w.powerBack(ctx, snap.Active)
 	}
 
-	if w.sleeping {
-		return w.sleepAgain(ctx, p.PowerCut)
+	if w.cut != nil && p.PowerCut == nil {
+		w.logf("%s has no power_cut any more", snap.Active.Profile)
+
+		return w.endCut(ctx, snap.Active)
 	}
 
 	// What this check changes itself isn't a difference to report.
@@ -173,10 +196,13 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	if pc := p.PowerCut; pc != nil && onBattery && adapterThere(p.Away, adapters) {
-		return w.powerCut(ctx, pc, live)
+		return w.powerCut(ctx, snap.Active.Profile, pc, live)
 	}
 
-	w.cutSince = time.Time{}
+	// The adapter is gone during a power cut: away decides, at the next checks.
+	if w.cut != nil {
+		return w.keepWakeUp(ctx, p.PowerCut)
+	}
 
 	if !acted {
 		w.reportDiffs(ctx, snap)
@@ -262,12 +288,14 @@ func switchBack(on bool, from, reason string) *state.SwitchBack {
 	return &state.SwitchBack{To: from, Reason: reason}
 }
 
-func (w *Watcher) reset() {
+func (w *Watcher) resetStreaks() {
 	w.awayStreak = 0
 	w.backStreak = 0
-	w.cutSince = time.Time{}
-	w.sleeping = false
 }
+
+// wall is the time without Go's monotonic reading, which may stand still while
+// the Mac sleeps: a power cut lasts through its sleeps.
+func (w *Watcher) wall() time.Time { return w.Now().Round(0) }
 
 // followPower makes lid_closed: awake_on_power follow the power source, and
 // sleeps a Mac that went to battery with the lid closed. It reports whether it
@@ -296,7 +324,7 @@ func (w *Watcher) followPower(ctx context.Context, live mac.State) (bool, bool, 
 // switchTo switches profiles, tells the user, and sleeps the Mac when its lid
 // is closed and the new profile lets it sleep that way.
 func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State, back *state.SwitchBack) error {
-	w.reset()
+	w.resetStreaks()
 	w.logf("switching to %s: %s", name, why)
 
 	settings, err := w.Env.Switch(ctx, name, back)
@@ -305,6 +333,11 @@ func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State
 	}
 
 	w.notify(ctx, fmt.Sprintf("Switched to %s: %s.", name, why))
+
+	// A failure must not keep a Mac in a bag awake; the next check tries again.
+	if err := w.dropCut(ctx); err != nil {
+		w.logf("%v", err)
+	}
 
 	if live.Lid.Closed && !settings.DisableSleep {
 		w.logf("the lid is closed and %s sleeps with it closed: sleeping", name)
@@ -316,21 +349,39 @@ func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State
 }
 
 // powerCut keeps the Mac running on battery until max_minutes have passed or
-// the battery runs below min_battery_percent, then sleeps it with a wake-up.
-func (w *Watcher) powerCut(ctx context.Context, pc *config.PowerCut, live mac.State) error {
-	now := w.Now()
+// the battery runs below min_battery_percent, then sleeps it with a wake-up, at
+// every check that finds it awake again. An open lid means somebody is there,
+// so then it stays awake.
+func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut, live mac.State) error {
+	now := w.wall()
 
-	if w.cutSince.IsZero() {
-		w.cutSince = now
+	if w.cut == nil {
+		w.cut = &cut{profile: name, since: now}
 		w.logf("power cut: running on battery for up to %d minutes", pc.MaxMinutes)
 		w.notify(ctx, fmt.Sprintf("Power cut: running on battery for up to %d minutes.", pc.MaxMinutes))
 	}
 
-	if now.Sub(w.cutSince) < time.Duration(pc.MaxMinutes)*time.Minute && !below(live.Supply, pc.MinBatteryPercent) {
+	over := now.Sub(w.cut.since) >= time.Duration(pc.MaxMinutes)*time.Minute || below(live.Supply, pc.MinBatteryPercent)
+	if !w.cut.slept && !over {
 		return nil
 	}
 
-	w.logf("power cut: sleeping, waking every %d minutes to check for power", pc.WakeEveryMinutes)
+	if !live.Lid.Closed {
+		return w.keepWakeUp(ctx, pc)
+	}
+
+	if w.cut.slept {
+		w.logf("still on battery: sleeping again")
+	} else {
+		w.logf("power cut: sleeping, waking every %d minutes to check for power", pc.WakeEveryMinutes)
+	}
+
+	w.cut.slept = true
+
+	// First: a closed Mac may sleep as soon as disablesleep is off.
+	if err := w.scheduleWakeUp(ctx, pc); err != nil {
+		return err
+	}
 
 	if live.Settings.DisableSleep {
 		if err := w.Env.Helper(ctx, "pmset", "-a", profile.DisableSleep, "0"); err != nil {
@@ -338,59 +389,85 @@ func (w *Watcher) powerCut(ctx context.Context, pc *config.PowerCut, live mac.St
 		}
 	}
 
-	w.sleeping = true
-
-	return w.sleepUntil(ctx, now.Add(time.Duration(pc.WakeEveryMinutes)*time.Minute))
+	return w.Env.Helper(ctx, "sleepnow")
 }
 
-// sleepAgain is the check after a scheduled wake-up with the power still off.
-func (w *Watcher) sleepAgain(ctx context.Context, pc *config.PowerCut) error {
-	every := 30
-	if pc != nil {
-		every = pc.WakeEveryMinutes
-	}
-
-	w.logf("still on battery: sleeping again")
-
+// scheduleWakeUp schedules the next wake-up of a power cut, instead of the one
+// before.
+func (w *Watcher) scheduleWakeUp(ctx context.Context, pc *config.PowerCut) error {
 	if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
 		return err
 	}
 
-	return w.sleepUntil(ctx, w.Now().Add(time.Duration(every)*time.Minute))
-}
+	at := w.wall().Add(time.Duration(pc.WakeEveryMinutes) * time.Minute)
 
-func (w *Watcher) sleepUntil(ctx context.Context, at time.Time) error {
 	if err := w.Env.Helper(ctx, "wake-at", at.Format(WakeLayout)); err != nil {
 		return err
 	}
 
-	return w.Env.Helper(ctx, "sleepnow")
+	w.wakeAt = at
+
+	return nil
 }
 
-// powerBack ends a power cut: the pending wake-ups go, and the profile is
-// applied again, disablesleep included.
-func (w *Watcher) powerBack(ctx context.Context, active *state.Active) error {
-	name := active.Profile
-	slept := w.sleeping
-	w.reset()
-
-	if !slept {
-		w.logf("the power is back")
-
+// keepWakeUp schedules the next wake-up once the last one is due, for a Mac
+// that is awake after a power cut slept it: closing the lid sleeps it before
+// the watcher can schedule one.
+func (w *Watcher) keepWakeUp(ctx context.Context, pc *config.PowerCut) error {
+	if !w.cut.slept || w.wall().Before(w.wakeAt) {
 		return nil
 	}
 
-	w.logf("the power is back: applying %s again", name)
+	return w.scheduleWakeUp(ctx, pc)
+}
 
-	if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
+// powerBack ends a power cut on power.
+func (w *Watcher) powerBack(ctx context.Context, active *state.Active) error {
+	slept := w.cut.slept
+
+	w.resetStreaks()
+	w.logf("the power is back")
+
+	if err := w.endCut(ctx, active); err != nil {
 		return err
 	}
 
-	if _, err := w.Env.Switch(ctx, name, active.SwitchBack); err != nil {
-		return err
+	if slept {
+		w.notify(ctx, fmt.Sprintf("The power is back: %s again.", active.Profile))
 	}
 
-	w.notify(ctx, fmt.Sprintf("The power is back: %s again.", name))
+	return nil
+}
+
+// endCut ends a power cut. After one that slept the Mac, the profile is applied
+// again, disablesleep included, and the pending wake-ups go. The cut is
+// forgotten last, so one that couldn't be ended isn't lost.
+func (w *Watcher) endCut(ctx context.Context, active *state.Active) error {
+	if w.cut.slept {
+		w.logf("applying %s again", active.Profile)
+
+		if _, err := w.Env.Switch(ctx, active.Profile, active.SwitchBack); err != nil {
+			return err
+		}
+	}
+
+	return w.dropCut(ctx)
+}
+
+// dropCut cancels the wake-ups of the power cut, if there is one, and forgets
+// it.
+func (w *Watcher) dropCut(ctx context.Context) error {
+	if w.cut == nil {
+		return nil
+	}
+
+	if w.cut.slept {
+		if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
+			return err
+		}
+	}
+
+	w.cut = nil
 
 	return nil
 }
