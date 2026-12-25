@@ -48,6 +48,43 @@ func TestBase(t *testing.T) {
 	}
 }
 
+func TestPowerCut(t *testing.T) {
+	s := state.Store{Dir: filepath.Join(t.TempDir(), "state")}
+
+	if c, err := s.LoadPowerCut(); c != nil || err != nil {
+		t.Errorf("LoadPowerCut without one = %+v, %v", c, err)
+	}
+
+	if err := s.SavePowerCut(nil); err != nil {
+		t.Errorf("SavePowerCut(nil) without one = %v", err)
+	}
+
+	want := &state.PowerCut{Profile: "server", Since: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Slept: true}
+	if err := s.SavePowerCut(want); err != nil {
+		t.Fatalf("SavePowerCut: %v", err)
+	}
+
+	if got, err := s.LoadPowerCut(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadPowerCut = %+v, %v; want %+v", got, err, want)
+	}
+
+	if err := s.SavePowerCut(nil); err != nil {
+		t.Fatalf("SavePowerCut(nil): %v", err)
+	}
+
+	if _, err := os.Stat(s.Path(state.PowerCutFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the power cut is still there: %v", err)
+	}
+
+	if err := os.WriteFile(s.Path(state.PowerCutFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if c, err := s.LoadPowerCut(); err == nil {
+		t.Errorf("LoadPowerCut of a broken file = %+v, want an error", c)
+	}
+}
+
 func TestActive(t *testing.T) {
 	s := state.Store{Dir: t.TempDir()}
 
