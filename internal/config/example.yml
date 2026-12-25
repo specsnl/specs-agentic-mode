@@ -9,7 +9,8 @@ fallback_profile: laptop
 # How often the watcher checks the Mac, besides on every power source change:
 # every interval_seconds (5 to 600); a shorter interval runs pmset, ioreg and
 # ifconfig more often. away switches once away_checks checks in a row (1 to 10)
-# find the Mac on battery without its adapter.
+# find the Mac on battery without its adapter. Those count interval_seconds
+# apart, so with 2 a quick replug doesn't switch.
 watch:
   interval_seconds: 30
   away_checks: 2

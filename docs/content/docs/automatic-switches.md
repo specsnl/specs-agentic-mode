@@ -19,8 +19,11 @@ A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. 
 `~/Library/Logs/specs-agentic-mode/watch.log`.
 
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
-restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often. With
-`away_checks: 1`, a Mac caught on battery while you replug the adapter can switch; the default of 2 rules that out.
+restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often.
+
+Checks count for `away_checks` only when they are `interval_seconds` apart, however many power events there are in
+between. So with the default of 2, a Mac taken along switches within a minute, and a dock you unplug and plug back in
+within 30 seconds doesn't switch. With `away_checks: 1`, a Mac caught on battery while you replug it can switch.
 See [Configuration]({{< ref "configuration.md" >}}).
 
 ## `server` away from home
@@ -54,10 +57,10 @@ notification comes once, after the switch.
 An automatic switch only goes one way, unless it has `switch_back: true`. Then the watcher remembers, with the active
 profile in the state directory, where it switched from and why, and switches back once the reason is gone:
 
-| Switch        | Switches back when                                                               |
-|---------------|----------------------------------------------------------------------------------|
-| `away`        | the Mac is on power with `adapter_mac` again, `watch.away_checks` times in a row |
-| `low_battery` | the Mac is on power again, whatever the battery                                  |
+| Switch        | Switches back when                                                                                     |
+|---------------|--------------------------------------------------------------------------------------------------------|
+| `away`        | the Mac is on power with `adapter_mac` again, `watch.away_checks` times in a row, counted the same way |
+| `low_battery` | the Mac is on power again, whatever the battery                                                        |
 
 ```yaml
 profiles:

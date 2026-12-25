@@ -64,9 +64,9 @@ type Watch struct {
 	// IntervalSeconds is the time between checks without a power event.
 	IntervalSeconds int `yaml:"interval_seconds" json:"interval_seconds"`
 
-	// AwayChecks is how many checks in a row must find the Mac on battery
-	// without its adapter before away switches: one could catch the adapter
-	// mid-replug.
+	// AwayChecks is how many checks in a row, IntervalSeconds apart, must find
+	// the Mac on battery without its adapter before away switches: one could
+	// catch the adapter mid-replug.
 	AwayChecks int `yaml:"away_checks" json:"away_checks"`
 }
 
