@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 )
 
 // IdleSleep is whether the Mac sleeps when idle.
@@ -93,6 +94,24 @@ type PowerCut struct {
 	MaxMinutes        int `yaml:"max_minutes" json:"max_minutes"`
 	MinBatteryPercent int `yaml:"min_battery_percent" json:"min_battery_percent"`
 	WakeEveryMinutes  int `yaml:"wake_every_minutes" json:"wake_every_minutes"`
+
+	// InUseMinutes is how long a Mac with its lid open counts as in use after
+	// the last sign of it; nil is defaultInUseMinutes, which normalize fills in.
+	InUseMinutes *int `yaml:"in_use_minutes" json:"in_use_minutes"`
+}
+
+// defaultInUseMinutes is the in_use_minutes of a power_cut without one, also in
+// a profile the defaults don't have.
+const defaultInUseMinutes = 5
+
+// InUse is InUseMinutes as a duration.
+func (p *PowerCut) InUse() time.Duration {
+	minutes := defaultInUseMinutes
+	if p.InUseMinutes != nil {
+		minutes = *p.InUseMinutes
+	}
+
+	return time.Duration(minutes) * time.Minute
 }
 
 // LowBattery switches when the battery runs low.
@@ -156,7 +175,7 @@ func (s Settings) Hash() string {
 func (p *Profile) Hash() string { return p.Settings().Hash() }
 
 // normalize fills the defaults of the enumerations, so "" and "base" are one
-// value, and an empty plugin list is nil.
+// value, and of in_use_minutes. An empty plugin list is nil.
 func (p *Profile) normalize() {
 	if p.IdleSleep == "" {
 		p.IdleSleep = IdleSleepBase
@@ -176,6 +195,10 @@ func (p *Profile) normalize() {
 
 	if p.Away != nil {
 		p.Away.AdapterMAC = strings.ToLower(p.Away.AdapterMAC)
+	}
+
+	if p.PowerCut != nil && p.PowerCut.InUseMinutes == nil {
+		p.PowerCut.InUseMinutes = new(defaultInUseMinutes)
 	}
 
 	for i := range p.Network {

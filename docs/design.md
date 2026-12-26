@@ -159,13 +159,13 @@ profile has no `power_cut` any more. Once it has sent the Mac to sleep, it does 
 Mac awake on battery, unless somebody is using it. `away` goes first, so a Mac taken along while it slept still
 switches.
 
-An open lid alone isn't use: a Mac also cools better that way. In use is an open lid with a sign of use in the last 5
-minutes: input, from `HIDIdleTime` of `IOHIDSystem` in `ioreg`, which needs no root, or somebody coming to the Mac.
-Opening the lid may not count as input, so the watcher notes that itself: the lid is open and wasn't at the previous
-check, or the Mac slept and woke at another moment than its scheduled wake-up, which also covers a lid that closed and
-opened in between. A new watcher can't know, so it counts an open lid at its first check. It only reads `HIDIdleTime`
-when a power cut would sleep a Mac with its lid open; a failure to read it keeps the Mac awake, since sleeping a Mac
-somebody works on is worse than a flat battery.
+An open lid alone isn't use: a Mac also cools better that way. In use is an open lid with a sign of use in the last
+`power_cut.in_use_minutes`: input, from `HIDIdleTime` of `IOHIDSystem` in `ioreg`, which needs no root, or somebody
+coming to the Mac. Opening the lid may not count as input, so the watcher notes that itself: the lid is open and wasn't
+at the previous check, or the Mac slept and woke at another moment than its scheduled wake-up, which also covers a lid
+that closed and opened in between. A new watcher can't know, so it counts an open lid at its first check. It only reads
+`HIDIdleTime` when a power cut would sleep a Mac with its lid open; a failure to read it keeps the Mac awake, since
+sleeping a Mac somebody works on is worse than a flat battery.
 
 The power cut is in `power-cut.json` in the state directory: its profile, when it began, and whether it sent the Mac to
 sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,

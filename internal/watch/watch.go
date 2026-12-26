@@ -21,10 +21,6 @@ import (
 // WakeLayout is the date pmset schedule wake takes: MM/dd/yy HH:mm:ss.
 const WakeLayout = "01/02/06 15:04:05"
 
-// inUseFor is how long a Mac with its lid open counts as in use after the last
-// sign of it.
-const inUseFor = 5 * time.Minute
-
 // checkSlack is how much later than planned a check, or earlier a scheduled
 // wake-up, can come.
 const checkSlack = 30 * time.Second
@@ -470,7 +466,7 @@ func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut
 		return nil
 	}
 
-	if w.inUse(ctx, live.Lid) {
+	if w.inUse(ctx, pc, live.Lid) {
 		return w.keepWakeUp(ctx, pc)
 	}
 
@@ -524,15 +520,15 @@ func (w *Watcher) noteUse(lid mac.Lid) {
 }
 
 // inUse reports whether somebody is at the Mac: the lid is open, with a sign of
-// use in the last inUseFor. An open lid alone isn't one: it also cools better.
-// When the last input can't be read, an open lid counts as in use.
-func (w *Watcher) inUse(ctx context.Context, lid mac.Lid) bool {
+// use in the last in_use_minutes. An open lid alone isn't one: it also cools
+// better. When the last input can't be read, an open lid counts as in use.
+func (w *Watcher) inUse(ctx context.Context, pc *config.PowerCut, lid mac.Lid) bool {
 	if lid.Closed {
 		return false
 	}
 
 	// Negative after the clock was set back; then only the input counts.
-	if since := w.wall().Sub(w.usedAt); since >= 0 && since < inUseFor {
+	if since := w.wall().Sub(w.usedAt); since >= 0 && since < pc.InUse() {
 		return true
 	}
 
@@ -543,7 +539,7 @@ func (w *Watcher) inUse(ctx context.Context, lid mac.Lid) bool {
 
 	w.idleUnknown = err != nil
 
-	return err != nil || idle < inUseFor
+	return err != nil || idle < pc.InUse()
 }
 
 // scheduleWakeUp schedules the next wake-up of a power cut, instead of the one

@@ -112,10 +112,11 @@ nobody can reach it. So with `power_cut`:
    wake-ups. The network and the VPN reconnect by themselves.
 4. Still on battery: the next wake-up, and back to sleep.
 
-It doesn't sleep a Mac somebody is using: the lid is open, and in the last 5 minutes there was keyboard, mouse or
-trackpad input, or somebody opened the lid or woke the Mac. So opening the lid during a power cut gives you 5 minutes,
-and the Mac stays awake for as long as you use it. Close the lid, or leave it open and untouched for 5 minutes, and it
-goes back to sleep, with a wake-up. A server can stand with its lid open, for example to cool better.
+It doesn't sleep a Mac somebody is using: the lid is open, and in the last `in_use_minutes` (5 by default) there was
+keyboard, mouse or trackpad input, or somebody opened the lid or woke the Mac. So opening the lid during a power cut
+gives you that long, and the Mac stays awake for as long as you use it. Close the lid, or leave it open and untouched
+for `in_use_minutes`, and it goes back to sleep, with a wake-up. A server can stand with its lid open, for example to
+cool better. Set it higher when you often read along without touching the Mac.
 
 Only input at the Mac itself counts: over SSH, or with the lid closed, the Mac sleeps all the same. When the watcher
 can't read the time of the last input, the Mac stays awake while the lid is open, and `watch.log` says why.

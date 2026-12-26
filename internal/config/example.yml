@@ -52,11 +52,12 @@ profiles:
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
     # up every wake_every_minutes (1 to 1440) to check for power. It stays
     # awake while somebody uses it: the lid is open, and it was opened or there
-    # was input in the last 5 minutes.
+    # was input in the last in_use_minutes (1 to 60).
     power_cut:
       max_minutes: 240
       min_battery_percent: 20
       wake_every_minutes: 30
+      in_use_minutes: 5
 
   hybrid:
     description: At the office, controllable from your phone

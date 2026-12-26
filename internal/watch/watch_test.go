@@ -646,6 +646,35 @@ func TestPowerCut_UsedAfterSleeping(t *testing.T) {
 	)
 }
 
+// in_use_minutes counts for input and for opening the lid, and a changed config
+// from the next check.
+func TestPowerCut_InUseMinutes(t *testing.T) {
+	const inUse = "wake_every_minutes: 30, in_use_minutes: "
+
+	e, w, c := asleep(t, strings.Replace(serverWithPowerCut, "wake_every_minutes: 30", inUse+"20", 1))
+	e.idle = 24 * time.Hour
+
+	c.advance(5 * time.Minute)
+
+	e.live.Lid.Closed = false
+
+	check(t, w, e)
+	watchFor(t, w, e, c, 20*time.Minute-30*time.Second)
+
+	e.idle = 20*time.Minute - time.Second
+
+	c.advance(time.Minute)
+	check(t, w, e)
+
+	e.cfg = newEnv(t, strings.Replace(serverWithPowerCut, "wake_every_minutes: 30", inUse+"10", 1), "server").cfg
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:55:30",
+		"helper sleepnow",
+	)
+}
+
 // A lid that closes and opens again while the Mac sleeps shows only in when the
 // Mac woke, before or after its scheduled wake-up.
 func TestPowerCut_WokenBySomebody(t *testing.T) {

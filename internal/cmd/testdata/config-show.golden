@@ -33,6 +33,7 @@ profiles:
       max_minutes: 240
       min_battery_percent: 20
       wake_every_minutes: 30
+      in_use_minutes: 5
   travel:
     idle_sleep: base
     lid_closed: base

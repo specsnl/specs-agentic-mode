@@ -81,11 +81,12 @@ profiles:
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
     # up every wake_every_minutes (1 to 1440) to check for power. It stays
     # awake while somebody uses it: the lid is open, and it was opened or there
-    # was input in the last 5 minutes.
+    # was input in the last in_use_minutes (1 to 60).
     power_cut:
       max_minutes: 240
       min_battery_percent: 20
       wake_every_minutes: 30
+      in_use_minutes: 5
 
   hybrid:
     description: At the office, controllable from your phone
@@ -136,6 +137,7 @@ Per profile; every key is optional, and a key left out is the base:
 | `power_cut.max_minutes`           | 1 to 10080                                                                                      | required with `power_cut`   |
 | `power_cut.min_battery_percent`   | 1 to 99                                                                                         | required with `power_cut`   |
 | `power_cut.wake_every_minutes`    | 1 to 1440                                                                                       | required with `power_cut`   |
+| `power_cut.in_use_minutes`        | 1 to 60: how long a Mac with its lid open counts as in use after the last sign of it            | `5`                         |
 | `low_battery.min_battery_percent` | 1 to 99                                                                                         | required with `low_battery` |
 | `low_battery.switch_to`           | another profile                                                                                 | `fallback_profile`          |
 | `low_battery.switch_back`         | `true` to switch back once the Mac is on power again                                            | `false`                     |

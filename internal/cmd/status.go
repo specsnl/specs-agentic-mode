@@ -398,8 +398,9 @@ func powerCut(p *config.PowerCut) string {
 		return "off"
 	}
 
-	return fmt.Sprintf("sleep after %d minutes or below %d%%, waking every %d minutes",
-		p.MaxMinutes, p.MinBatteryPercent, p.WakeEveryMinutes)
+	return fmt.Sprintf("sleep after %d minutes or below %d%%, waking every %d minutes; "+
+		"with the lid open, once unused for %d minutes",
+		p.MaxMinutes, p.MinBatteryPercent, p.WakeEveryMinutes, int(p.InUse().Minutes()))
 }
 
 func lowBattery(l *config.LowBattery) string {

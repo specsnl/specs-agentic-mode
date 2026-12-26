@@ -40,7 +40,7 @@ profile:
 - power_cut: on battery with the adapter still there: keeps running, then
   sleeps with a wake-up, and applies the profile again when the power is back.
   It stays awake while somebody uses it: the lid is open, and it was opened or
-  there was input in the last 5 minutes;
+  there was input in the last in_use_minutes (5 by default);
 - low_battery: on battery below the percentage: switches;
 - switch_back on away or low_battery: switches back once the reason is gone;
 - network: on joining a network, told by its router's MAC address: switches;
