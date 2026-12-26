@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -43,6 +44,12 @@ a change made by hand.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			force, _ := cmd.Flags().GetBool(flagForce)
 
+			unlock, err := d.lockState(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer unlock()
+
 			w, err := d.load(cmd.Context(), cmd)
 			if err != nil {
 				return err
@@ -69,7 +76,7 @@ a change made by hand.`,
 				}
 			}
 
-			steps, err := d.switchTo(cmd, w, name, p, nil)
+			steps, err := d.switchTo(cmd.Context(), cmd, w, name, p, nil)
 			if err != nil {
 				return err
 			}
@@ -165,7 +172,7 @@ func idleSleeps(s mac.Settings, source mac.Source) bool {
 // helper calls it took.
 // switchTo applies a profile and makes it the active one. back is the
 // watcher's switch to undo later; nil for a switch by hand.
-func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Profile, back *state.SwitchBack) ([][]string, error) {
+func (d deps) switchTo(ctx context.Context, cmd *cobra.Command, w *world, name string, p *config.Profile, back *state.SwitchBack) ([][]string, error) {
 	if version, err := helper.InstalledVersion(d.helper()); err != nil {
 		return nil, err
 	} else if version == 0 {
@@ -174,7 +181,7 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 
 	exp := profile.Expect(w.base.Settings, p.Settings(), w.live.Supply.Source)
 
-	steps, err := d.apply(cmd.Context(), cmd, w.live.Settings, exp.Settings)
+	steps, err := d.apply(ctx, cmd, w.live.Settings, exp.Settings)
 	if err != nil {
 		return nil, err
 	}

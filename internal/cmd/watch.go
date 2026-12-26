@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -65,7 +66,8 @@ starts the new version.`,
 			binary := launchd.RunningBinary(launchd.Executable(exe))
 
 			ctx := cmd.Context()
-			w := &watch.Watcher{Env: watchEnv{d: d, cmd: cmd}, Now: d.clock, Log: cmd.ErrOrStderr()}
+			env := &watchEnv{d: d, cmd: cmd}
+			w := &watch.Watcher{Env: env, Now: d.clock, Log: cmd.ErrOrStderr()}
 
 			events := make(chan struct{}, 1)
 
@@ -76,7 +78,7 @@ starts the new version.`,
 			for {
 				d.trimLog()
 
-				if err := w.Check(ctx); err != nil {
+				if err := d.check(ctx, w, env); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", d.clock().Format(time.DateTime), err)
 				}
 
@@ -97,6 +99,27 @@ starts the new version.`,
 			}
 		},
 	}
+}
+
+// check runs one check with the state locked, so a switch by hand comes before
+// or after it, never halfway.
+func (d deps) check(ctx context.Context, w *watch.Watcher, env *watchEnv) error {
+	unlock, err := d.lockState(ctx)
+	env.unlocked = errors.Is(err, state.ErrNotInstalled)
+
+	switch {
+	case err == nil:
+		defer unlock()
+	case ctx.Err() != nil:
+		return nil
+	case !env.unlocked:
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+
+	return w.Check(ctx)
 }
 
 // trimLog keeps the agent's log below its limit. A failure only goes to the
@@ -150,6 +173,10 @@ func (d deps) powerEvents(ctx context.Context, cmd *cobra.Command, events chan<-
 type watchEnv struct {
 	d   deps
 	cmd *cobra.Command
+
+	// unlocked is set while there was no state directory to lock. An install
+	// that has made one since isn't finished, so there's still nothing to do.
+	unlocked bool
 }
 
 func (e watchEnv) LoadConfig() (config.Config, error) { return config.Load(e.d.env) }
@@ -161,7 +188,7 @@ func (e watchEnv) Load(ctx context.Context, cfg config.Config) (watch.Snapshot, 
 	}
 
 	snap := watch.Snapshot{Live: w.live, Diffs: w.diffs}
-	if w.installed() {
+	if w.installed() && !e.unlocked {
 		snap.Active = w.active
 	} else {
 		snap.NotInstalledIn = w.store.Dir
@@ -231,7 +258,7 @@ func (e watchEnv) Switch(
 		return mac.Settings{}, err
 	}
 
-	if _, err := e.d.switchTo(e.cmd, w, name, p, back); err != nil {
+	if _, err := e.d.switchTo(ctx, e.cmd, w, name, p, back); err != nil {
 		return mac.Settings{}, err
 	}
 

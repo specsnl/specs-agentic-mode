@@ -339,6 +339,8 @@ func TestUse_ClaudeWriteFails(t *testing.T) {
 				written = filepath.Join(dir, file)
 			}
 
+			h.holdLock().Unlock() // an earlier command made the file
+
 			if err := os.Chmod(dir, 0o500); err != nil {
 				t.Fatal(err)
 			}

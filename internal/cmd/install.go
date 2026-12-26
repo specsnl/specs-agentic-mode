@@ -63,6 +63,12 @@ those variables.`,
 				return errors.New("run `sam install` as your own user, not as root: it asks for your password through sudo")
 			}
 
+			unlock, err := d.lockNewState(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer unlock()
+
 			w, err := d.load(cmd.Context(), cmd)
 			if err != nil {
 				return err
@@ -122,7 +128,7 @@ func (d deps) useFallback(cmd *cobra.Command, w *world) error {
 
 	w.base = &base
 
-	steps, err := d.switchTo(cmd, w, name, p, nil)
+	steps, err := d.switchTo(cmd.Context(), cmd, w, name, p, nil)
 	if err != nil {
 		return err
 	}

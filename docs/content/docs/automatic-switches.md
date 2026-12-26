@@ -59,6 +59,9 @@ for `hybrid` going to battery with the lid closed.
 An automatic switch doesn't wait for you to keep a change made by hand, the way `sam use` does: it switches like
 `sam use --force`.
 
+A `sam use` and the watcher never switch at the same time. The one that comes second waits for the first, for up to 30
+seconds, and works from what that one left.
+
 A switch or a call of the root helper that fails is logged, and tried again at the next check until it succeeds. The
 notification comes once, after the switch.
 
