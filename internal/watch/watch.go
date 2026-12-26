@@ -32,6 +32,10 @@ type Snapshot struct {
 	// Active is the active profile; nil before install.
 	Active *state.Active
 
+	// NotInstalledIn is the state directory when it holds no installation;
+	// empty when it does.
+	NotInstalledIn string
+
 	Live  mac.State
 	Diffs []profile.Difference
 }
@@ -127,6 +131,9 @@ type Watcher struct {
 	idleUnknown bool
 
 	lastDiffs string
+
+	// notInstalledIn is the last check's Snapshot.NotInstalledIn, to log it once.
+	notInstalledIn string
 }
 
 // streak counts checks in a row that found the same.
@@ -156,6 +163,14 @@ func (w *Watcher) Check(ctx context.Context) error {
 
 	w.noteUse(snap.Live.Lid)
 	w.interval = snap.Config.Watch.Interval()
+
+	if dir := snap.NotInstalledIn; dir != w.notInstalledIn {
+		w.notInstalledIn = dir
+
+		if dir != "" {
+			w.logf("no installation in %s: doing nothing until `sam install` has run", dir)
+		}
+	}
 
 	if snap.Active == nil {
 		w.resetStreaks()

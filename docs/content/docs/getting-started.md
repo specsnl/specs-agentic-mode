@@ -32,7 +32,9 @@ Run it as your own user; `sudo` asks for your password once. It:
    helper only accepts the few `pmset` settings sam changes, Remote Login on or off, and the sleep and wake-up
    commands. That's how sam switches from Herdr or from a launchd agent, where nobody types a password.
 3. **Starts the watcher's launchd agent**, `~/Library/LaunchAgents/nl.specs.agentic-mode.watch.plist`, which
-   switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}}).
+   switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}}). It gets the
+   `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR` of your shell, so run `sam install` again after
+   changing one of them.
 4. Makes `fallback_profile` (`laptop` by default) the active profile.
 
 `sam install` refuses when the Mac already looks like a server: idle sleep and lid-closed sleep both off. The base
