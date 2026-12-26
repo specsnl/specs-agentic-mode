@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,13 +25,35 @@ Scheduled power events:
  [2]  wake at 12/31/2026 23:00:00 by 'specs-agentic-mode'
 SCHED
 fi`,
+	// $SSHD holds whether the service is there, "on" or "off".
 	"systemsetup": `echo "systemsetup $*" >>"$LOG"
-printf '%s\n' "${SYSTEMSETUP_OUTPUT-}"`,
-	"launchctl": `echo "launchctl $*" >>"$LOG"`,
+printf '%s\n' "${SYSTEMSETUP_OUTPUT-}"
+[ -n "${SYSTEMSETUP_OUTPUT-}" ] || echo "$3" >"$SSHD"`,
+	"launchctl": `[ "$1" = print ] || echo "launchctl $*" >>"$LOG"
+case $1 in
+print) [ "$(cat "$SSHD")" = on ]; exit ;;
+bootstrap) to=on ;;
+bootout) to=off ;;
+*) exit 0 ;;
+esac
+if [ "${LAUNCHCTL_FAILS-}" = "$1" ]; then
+	echo "$1 failed: 5: Input/output error" >&2
+	exit 5
+elif [ -n "${LAUNCHD_IS_SLOW-}" ]; then
+	echo "$to" >"$SSHD.next"
+	exit 36
+fi
+echo "$to" >"$SSHD"`,
+	// launchd finishes what it was doing while the helper sleeps.
+	"sleep": `echo "sleep $*" >>"$LOG"
+[ ! -e "$SSHD.next" ] || mv "$SSHD.next" "$SSHD"`,
 }
 
+const needsFullDiskAccess = "SYSTEMSETUP_OUTPUT=Turning Remote Login on or off requires Full Disk Access privileges."
+
 // runHelper runs helper.sh with the stubs first on its PATH, and returns its
-// exit code, its stderr and what the stubs logged.
+// exit code, its stderr and what the stubs logged. SSH is off, unless env has
+// SSH=on.
 func runHelper(t *testing.T, env []string, args ...string) (int, string, string) {
 	t.Helper()
 
@@ -57,12 +80,21 @@ func runHelper(t *testing.T, env []string, args ...string) (int, string, string)
 		t.Fatal(err)
 	}
 
-	log := filepath.Join(dir, "log")
+	log, sshd := filepath.Join(dir, "log"), filepath.Join(dir, "sshd")
+
+	ssh := "off\n"
+	if slices.Contains(env, "SSH=on") {
+		ssh = "on\n"
+	}
+
+	if err := os.WriteFile(sshd, []byte(ssh), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	var stderr bytes.Buffer
 
 	// env -i: the helper gets only what sudo would pass, and the stubs' log.
-	envArgs := append(append([]string{"-i", "LOG=" + log}, env...), "/bin/sh", script)
+	envArgs := append(append([]string{"-i", "LOG=" + log, "SSHD=" + sshd}, env...), "/bin/sh", script)
 
 	err := infra.ExecRunner{Stdout: io.Discard, Stderr: &stderr}.Run(t.Context(),
 		infra.Command{Name: "/usr/bin/env", Args: append(envArgs, args...)})
@@ -121,6 +153,75 @@ func TestScript_Rejects(t *testing.T) {
 	}
 }
 
+const (
+	viaLaunchdOn = "systemsetup -f -setremotelogin on\n" +
+		"launchctl enable system/com.openssh.sshd\n" +
+		"launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist\n"
+	viaLaunchdOff = "systemsetup -f -setremotelogin off\n" +
+		"launchctl bootout system/com.openssh.sshd\n"
+	disable = "launchctl disable system/com.openssh.sshd\n"
+)
+
+// What counts is whether the service is there afterwards, not what launchctl
+// returns.
+func TestScript_SSHThroughLaunchd(t *testing.T) {
+	tests := []struct {
+		name string
+		arg  string
+		env  []string
+		want string
+	}{
+		{"bootstrap fails since SSH is on", "on", []string{"SSH=on", "LAUNCHCTL_FAILS=bootstrap"}, viaLaunchdOn},
+		{"bootout fails since SSH is off", "off", []string{"LAUNCHCTL_FAILS=bootout"}, viaLaunchdOff + disable},
+		{"launchd starts it a moment later", "on", []string{"LAUNCHD_IS_SLOW=1"}, viaLaunchdOn + "sleep 1\n"},
+		{"launchd stops it a moment later", "off", []string{"SSH=on", "LAUNCHD_IS_SLOW=1"}, viaLaunchdOff + "sleep 1\n" + disable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stderr, logged := runHelper(t, append(tt.env, needsFullDiskAccess), "ssh", tt.arg)
+			if code != 0 || stderr != "" || logged != tt.want {
+				t.Errorf("exit %d, stderr %q, ran\n%s\nwant\n%s", code, stderr, logged, tt.want)
+			}
+		})
+	}
+}
+
+func TestScript_SSHFails(t *testing.T) {
+	waits := strings.Repeat("sleep 1\n", 5)
+
+	tests := []struct {
+		name   string
+		arg    string
+		env    []string
+		stderr string
+		want   string
+	}{
+		{
+			"bootstrap", "on", []string{"LAUNCHCTL_FAILS=bootstrap", needsFullDiskAccess},
+			"SSH is still off after turning it on: bootstrap failed: 5: Input/output error\n", viaLaunchdOn + waits,
+		},
+		{
+			// Without disable, which would turn SSH off at the next restart.
+			"bootout", "off", []string{"SSH=on", "LAUNCHCTL_FAILS=bootout", needsFullDiskAccess},
+			"SSH is still on after turning it off: bootout failed: 5: Input/output error\n", viaLaunchdOff + waits,
+		},
+		{
+			"systemsetup", "off", []string{"SSH=on", "SYSTEMSETUP_OUTPUT=something else"},
+			"SSH is still on after turning it off: something else\n", "systemsetup -f -setremotelogin off\n" + waits,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stderr, logged := runHelper(t, tt.env, "ssh", tt.arg)
+			if code != 1 || stderr != "specs-agentic-mode-helper: "+tt.stderr || logged != tt.want {
+				t.Errorf("exit %d, stderr %q, ran\n%s\nwant exit 1, %q and\n%s", code, stderr, logged, tt.stderr, tt.want)
+			}
+		})
+	}
+}
+
 func TestScript_Accepts(t *testing.T) {
 	tests := []struct {
 		args []string
@@ -139,15 +240,15 @@ func TestScript_Accepts(t *testing.T) {
 				"pmset schedule cancel wake 12/31/26 23:00:00 specs-agentic-mode\n",
 		},
 		{[]string{"ssh", "on"}, nil, "systemsetup -f -setremotelogin on\n"},
-		{[]string{"ssh", "off"}, nil, "systemsetup -f -setremotelogin off\n"},
+		{[]string{"ssh", "off"}, []string{"SSH=on"}, "systemsetup -f -setremotelogin off\n"},
 		{
-			[]string{"ssh", "on"}, []string{"SYSTEMSETUP_OUTPUT=Turning Remote Login on or off requires Full Disk Access privileges."},
+			[]string{"ssh", "on"}, []string{needsFullDiskAccess},
 			"systemsetup -f -setremotelogin on\n" +
 				"launchctl enable system/com.openssh.sshd\n" +
 				"launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist\n",
 		},
 		{
-			[]string{"ssh", "off"}, []string{"SYSTEMSETUP_OUTPUT=Turning Remote Login on or off requires Full Disk Access privileges."},
+			[]string{"ssh", "off"}, []string{needsFullDiskAccess, "SSH=on"},
 			"systemsetup -f -setremotelogin off\n" +
 				"launchctl bootout system/com.openssh.sshd\n" +
 				"launchctl disable system/com.openssh.sshd\n",

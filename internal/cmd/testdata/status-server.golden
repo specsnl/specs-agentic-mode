@@ -4,7 +4,7 @@ Lid:             closed
 Network:         none
 SSH:             on
 Claude plugins:  your own settings
-Helper:          version 1
+Helper:          version 2
 
 Setting       power  battery
 sleep         0      0

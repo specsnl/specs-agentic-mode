@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -232,10 +233,10 @@ func TestUninstall_HelperMissing(t *testing.T) {
 
 func TestStatus_HelperOlder(t *testing.T) {
 	h := newHarness(t)
-	h.installed("laptop") // version 1
+	h.installed("laptop")
 
 	embedded := helper.Version
-	helper.Version = 2
+	helper.Version = embedded + 1
 
 	t.Cleanup(func() { helper.Version = embedded })
 
@@ -244,7 +245,8 @@ func TestStatus_HelperOlder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(stdout, "warning: the installed helper is version 1, older than this sam's 2: `sam install` updates it") {
+	want := fmt.Sprintf("warning: the installed helper is version %d, older than this sam's %d: `sam install` updates it", embedded, embedded+1)
+	if !strings.Contains(stdout, want) {
 		t.Errorf("status doesn't warn about the old helper:\n%s", stdout)
 	}
 }
