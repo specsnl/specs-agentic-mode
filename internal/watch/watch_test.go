@@ -263,8 +263,11 @@ func TestSwitch_SleepsWithTheLidClosed(t *testing.T) {
 	)
 }
 
+const serverWithPowerCut = serverWithAdapter + "    power_cut: { max_minutes: 60, min_battery_percent: 20, wake_every_minutes: 30 }\n"
+
 func TestPowerCut(t *testing.T) {
-	e := newEnv(t, serverWithAdapter+"    power_cut: { max_minutes: 60, min_battery_percent: 20, wake_every_minutes: 30 }\n", "server")
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
 	w, c, log := newWatcher(e)
 
 	check(t, w, e)
@@ -280,8 +283,9 @@ func TestPowerCut(t *testing.T) {
 	// After max_minutes: a wake-up in 30 minutes, lid-closed sleep back on, and sleep.
 	c.advance(time.Minute)
 	check(t, w, e,
-		"helper pmset -a disablesleep 0",
+		"helper wake-cancel",
 		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
 		"helper sleepnow",
 	)
 
@@ -299,8 +303,8 @@ func TestPowerCut(t *testing.T) {
 	e.live.Supply.Source = mac.Power
 
 	check(t, w, e,
-		"helper wake-cancel",
 		"switch server",
+		"helper wake-cancel",
 		"notify The power is back: server again.",
 	)
 
@@ -318,6 +322,7 @@ func TestPowerCut(t *testing.T) {
 
 func TestPowerCut_LowBatteryFirst(t *testing.T) {
 	e := newEnv(t, serverWithAdapter, "server")
+	e.live.Lid.Closed = true
 	w, _, _ := newWatcher(e)
 
 	e.live.Supply.Source = mac.Battery
@@ -325,8 +330,9 @@ func TestPowerCut_LowBatteryFirst(t *testing.T) {
 
 	e.live.Supply.BatteryPercent = new(19)
 	check(t, w, e,
-		"helper pmset -a disablesleep 0",
+		"helper wake-cancel",
 		"helper wake-at 12/31/26 22:30:00",
+		"helper pmset -a disablesleep 0",
 		"helper sleepnow",
 	)
 }
@@ -347,6 +353,211 @@ func TestPowerCut_ShortCut(t *testing.T) {
 	// A later cut starts counting again.
 	e.live.Supply.Source = mac.Battery
 	check(t, w, e, "notify Power cut: running on battery for up to 240 minutes.")
+}
+
+// asleep takes a server with its lid closed into a power cut that has sent it
+// to sleep at 23:00, with a wake-up at 23:30.
+func asleep(t *testing.T, yaml string) (*env, *watch.Watcher, *clock) {
+	t.Helper()
+
+	e := newEnv(t, yaml, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(time.Hour)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+
+	return e, w, c
+}
+
+// An open lid is somebody at the Mac: it stays awake, with a wake-up pending
+// for when the lid closes, which sleeps it before the watcher sees it.
+func TestPowerCut_LidOpenedWhileAsleep(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+
+	c.advance(10 * time.Minute)
+
+	e.live.Lid.Closed = false
+
+	check(t, w, e)
+
+	c.advance(20 * time.Minute)
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+
+	c.advance(time.Minute)
+	check(t, w, e)
+
+	// Closed again in the same cut: back to sleep.
+	e.live.Lid.Closed = true
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:01:00",
+		"helper sleepnow",
+	)
+
+	e.live.Lid.Closed = false
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+	check(t, w, e)
+}
+
+// max_minutes and min_battery_percent wait for the lid to close.
+func TestPowerCut_LidOpen(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(time.Hour)
+
+	e.live.Supply.BatteryPercent = new(10)
+
+	check(t, w, e)
+
+	e.live.Lid.Closed = true
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+}
+
+// A use of the same profile turns lid-closed sleep off again.
+func TestPowerCut_ReappliedByHand(t *testing.T) {
+	e, w, _ := asleep(t, serverWithPowerCut)
+
+	e.apply("server")
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+}
+
+// A use of another profile ends the cut, whatever the lid does.
+func TestPowerCut_SwitchedByHand(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+
+	e.apply("laptop")
+
+	check(t, w, e, "helper wake-cancel")
+
+	c.advance(time.Hour)
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e)
+
+	if e.active != "laptop" {
+		t.Errorf("active = %s", e.active)
+	}
+
+	// Back in server, a power cut counts from its own start.
+	e.apply("server")
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+	check(t, w, e)
+}
+
+// A switch by hand before the cut slept the Mac: nothing to cancel.
+func TestPowerCut_SwitchedByHandBeforeSleeping(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	e.apply("laptop")
+	check(t, w, e)
+}
+
+// Taken along while asleep: away switches, and its wake-ups go before the Mac
+// sleeps in its bag.
+func TestPowerCut_TakenAlongWhileAsleep(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+
+	c.advance(30 * time.Minute)
+
+	e.adapters = nil
+
+	// Awake for the next check, with a wake-up in case it falls asleep first.
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+		"helper wake-cancel",
+		"helper sleepnow",
+	)
+
+	c.advance(30 * time.Minute)
+	check(t, w, e)
+}
+
+// An adapter that is only gone for one check doesn't restart max_minutes.
+func TestPowerCut_AdapterBack(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(30 * time.Minute)
+
+	e.adapters = nil
+
+	check(t, w, e)
+
+	c.advance(30 * time.Minute)
+
+	e.adapters = []string{adapter}
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+}
+
+// power_cut turned off in the config during a cut: the profile as it is without.
+func TestPowerCut_TurnedOff(t *testing.T) {
+	e, w, _ := asleep(t, serverWithPowerCut)
+
+	e.cfg.Profiles["server"].PowerCut = nil
+
+	check(t, w, e, "switch server", "helper wake-cancel")
+
+	if !e.live.Settings.DisableSleep {
+		t.Error("disablesleep is not back on")
+	}
+
+	check(t, w, e)
 }
 
 func TestLowBattery(t *testing.T) {
