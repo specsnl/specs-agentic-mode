@@ -65,6 +65,9 @@ type Env interface {
 	// Mac is on.
 	Gateways(ctx context.Context) ([]string, error)
 
+	// BootSession returns a value that is different after every start of the Mac.
+	BootSession(ctx context.Context) (string, error)
+
 	// Idle returns the time since the last keyboard, mouse or trackpad input.
 	Idle(ctx context.Context) (time.Duration, error)
 
@@ -124,6 +127,11 @@ type Watcher struct {
 
 	// unsaved is set while the state directory doesn't have cut as it is.
 	unsaved bool
+
+	// boot is the start of the Mac this watcher runs in; empty until it's read.
+	// bootUnknown is set once reading it failed.
+	boot        string
+	bootUnknown bool
 
 	// wakeAt is when the wake-up scheduled last is due.
 	wakeAt time.Time
@@ -204,7 +212,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	if !w.resumed {
-		w.resume(snap.Active.Profile)
+		w.resume(ctx, snap.Active.Profile)
 	} else if w.unsaved {
 		w.saveCut()
 	}
@@ -570,10 +578,16 @@ func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut
 	now := w.wall()
 
 	if w.cut == nil {
-		w.cut = &state.PowerCut{Profile: name, Since: now}
+		w.cut = &state.PowerCut{Profile: name, Since: now, BootSession: w.bootSession(ctx)}
 		w.saveCut()
 		w.logf("power cut: running on battery for up to %d minutes", pc.MaxMinutes)
 		w.notify(ctx, fmt.Sprintf("Power cut: running on battery for up to %d minutes.", pc.MaxMinutes))
+	} else if !w.cut.Slept && w.cut.BootSession == "" {
+		// It couldn't be read before, or the file didn't have it.
+		if boot := w.bootSession(ctx); boot != "" {
+			w.cut.BootSession = boot
+			w.saveCut()
+		}
 	}
 
 	// The clock was set back: count from now, not from a time still to come.
@@ -770,8 +784,10 @@ func (w *Watcher) cancelWakeUps(ctx context.Context) {
 	w.cancelDue = err != nil
 }
 
-// resume takes over the power cut a watcher before this one saved.
-func (w *Watcher) resume(active string) {
+// resume takes over the power cut a watcher before this one saved. One from
+// before the Mac started counts the time it was off, so it's dropped, unless it
+// slept the Mac: what that changed outlasts a reboot, and has to be undone.
+func (w *Watcher) resume(ctx context.Context, active string) {
 	w.resumed = true
 
 	cut, err := w.Env.LoadPowerCut()
@@ -785,11 +801,62 @@ func (w *Watcher) resume(active string) {
 		return
 	}
 
-	if cut != nil {
-		w.logf("a power cut in %s since %s, from before this start", cut.Profile, cut.Since.Local().Format(time.DateTime))
+	w.cut = cut
+
+	if cut == nil {
+		return
 	}
 
-	w.cut = cut
+	since := cut.Since.Local().Format(time.DateTime)
+
+	if !cut.Slept && w.rebooted(ctx, cut) {
+		w.logf("dropping the power cut in %s since %s: the Mac was started again, and it hadn't slept in it", cut.Profile, since)
+		w.dropCut(ctx)
+
+		return
+	}
+
+	w.logf("a power cut in %s since %s, from before this watcher", cut.Profile, since)
+}
+
+// rebooted reports whether the Mac was started again since cut was saved; false
+// when that isn't known.
+func (w *Watcher) rebooted(ctx context.Context, cut *state.PowerCut) bool {
+	boot := w.bootSession(ctx)
+	if boot == "" {
+		return false
+	}
+
+	if cut.BootSession == "" {
+		w.logf("the saved power cut doesn't say which start of the Mac it's from: going on with it")
+
+		return false
+	}
+
+	return cut.BootSession != boot
+}
+
+// bootSession is the start of the Mac this watcher runs in, read once; empty
+// while it can't be read.
+func (w *Watcher) bootSession(ctx context.Context) string {
+	if w.boot != "" {
+		return w.boot
+	}
+
+	boot, err := w.Env.BootSession(ctx)
+	if err != nil {
+		if !w.bootUnknown {
+			w.logf("a power cut goes on after a reboot too: %v", err)
+		}
+
+		w.bootUnknown = true
+
+		return ""
+	}
+
+	w.boot = boot
+
+	return boot
 }
 
 // saveCut saves the power cut for the next watcher. This one works from memory,

@@ -87,8 +87,8 @@ type SwitchBack struct {
 }
 
 // PowerCut is a power cut the watcher rides out, from the first check on
-// battery until the power is back, another profile is active, or the profile
-// has no power_cut any more.
+// battery until the power is back, another profile is active, the profile has
+// no power_cut any more, or the Mac starts again without having slept in it.
 type PowerCut struct {
 	// Profile is the profile whose power_cut started it.
 	Profile string `json:"profile"`
@@ -98,6 +98,10 @@ type PowerCut struct {
 	// Slept is set once the cut sends the Mac to sleep, with a wake-up
 	// scheduled and lid-closed sleep on: both have to be undone at its end.
 	Slept bool `json:"slept"`
+
+	// BootSession is the start of the Mac the cut was seen in; empty when that
+	// couldn't be read.
+	BootSession string `json:"boot_session,omitempty"`
 }
 
 // Path is the path of a file in the state directory.

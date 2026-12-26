@@ -38,12 +38,15 @@ type Mac struct {
 
 	// Idle is the time since the last input; set it before the run.
 	Idle time.Duration
+
+	// BootSession is the UUID of this start of the Mac; set it before the run.
+	BootSession string
 }
 
 // New returns a fake laptop on power with the lid open, SSH off, and macOS's
 // own settings.
 func New() *Mac {
-	return &Mac{state: Laptop()}
+	return &Mac{state: Laptop(), BootSession: "00000000-0000-4000-8000-000000000001"}
 }
 
 // Laptop is the state of a laptop with the settings it came with.
@@ -100,6 +103,8 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		return fmt.Appendf(nil, "+-o IOPMrootDomain\n    {\n      \"AppleClamshellState\" = %s\n    }\n", yesNo(st.Lid.Closed)), nil
 	case mac.IOReg + " -r -c IOHIDSystem -d 1":
 		return fmt.Appendf(nil, "+-o IOHIDSystem\n    {\n      \"HIDIdleTime\" = %d\n    }\n", m.Idle.Nanoseconds()), nil
+	case mac.Sysctl + " -n " + mac.BootSessionKey:
+		return []byte(m.BootSession + "\n"), nil
 	case mac.Networksetup + " -listallhardwareports":
 		return hardwarePorts(m.Ports), nil
 	case mac.Ifconfig:

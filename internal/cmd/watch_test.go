@@ -435,6 +435,52 @@ func TestWatchEnv_PowerCut(t *testing.T) {
 	}
 }
 
+// The Mac was started again after a power cut in server that didn't sleep it.
+func TestWatch_PowerCutBeforeAReboot(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+	h.mac.Set(func(st *mac.State) { st.Supply.Source = mac.Battery })
+
+	old := &state.PowerCut{
+		Profile: "server", Since: h.now.Add(-24 * time.Hour), BootSession: "00000000-0000-4000-8000-000000000099",
+	}
+	if err := h.store().SavePowerCut(old); err != nil {
+		t.Fatal(err)
+	}
+
+	// The limit only counts when the watcher never gets to the new cut.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	handle := h.runner.Handle
+	h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+		// The notification about the new cut comes after it's saved.
+		if c.Command.Name == "/usr/bin/osascript" {
+			cancel()
+		}
+
+		return handle(c)
+	}
+
+	_, stderr, err := h.runContext(ctx, "watch")
+	if err != nil {
+		t.Fatalf("watch: %v", err)
+	}
+
+	if !strings.Contains(stderr, "dropping the power cut in server") {
+		t.Errorf("stderr = %s", stderr)
+	}
+
+	saved, err := h.store().LoadPowerCut()
+	if err != nil || saved == nil || !saved.Since.Equal(h.now) || saved.BootSession != h.mac.BootSession {
+		t.Errorf("saved %+v, %v; want a cut from %s in %s", saved, err, h.now, h.mac.BootSession)
+	}
+
+	if calls := h.mac.HelperCalls(); len(calls) != 0 {
+		t.Errorf("helper calls = %q, want none", calls)
+	}
+}
+
 func TestWatchEnv_Idle(t *testing.T) {
 	h := newHarness(t)
 	h.mac.Idle = time.Minute

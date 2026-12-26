@@ -59,7 +59,9 @@ func TestPowerCut(t *testing.T) {
 		t.Errorf("SavePowerCut(nil) without one = %v", err)
 	}
 
-	want := &state.PowerCut{Profile: "server", Since: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Slept: true}
+	want := &state.PowerCut{
+		Profile: "server", Since: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Slept: true, BootSession: "first",
+	}
 	if err := s.SavePowerCut(want); err != nil {
 		t.Fatalf("SavePowerCut: %v", err)
 	}

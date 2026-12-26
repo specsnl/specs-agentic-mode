@@ -207,10 +207,10 @@ because launchd holds it open while the watcher runs, so a renamed file would ke
 append, so new lines follow what's left. A failure to trim never stops the watcher.
 
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
-A power cut belongs to the profile it began in, and ends when the power is back, another profile is active, or the
-profile has no `power_cut` any more. Once it has sent the Mac to sleep, it does so again at every check that finds the
-Mac awake on battery, unless somebody is using it. `away` goes first, so a Mac taken along while it slept still
-switches.
+A power cut belongs to the profile it began in, and ends when the power is back, another profile is active, the profile
+has no `power_cut` any more, or the Mac is started again before the cut sent it to sleep. Once it has sent the Mac to
+sleep, it does so again at every check that finds the Mac awake on battery, unless somebody is using it. `away` goes
+first, so a Mac taken along while it slept still switches.
 
 An open lid alone isn't use: a Mac also cools better that way. In use is an open lid with a sign of use in the last
 `power_cut.in_use_minutes`: input, from `HIDIdleTime` of `IOHIDSystem` in `ioreg`, which needs no root, or somebody
@@ -224,6 +224,14 @@ The power cut is in `power-cut.json` in the state directory: its profile, when i
 sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,
 so a watcher that starts at any point in between finishes the cut. The watcher itself works from memory: a file it
 can't write is logged and tried again, and one it can't read counts as a cut that slept the Mac.
+
+The file also has the start of the Mac the cut was seen in: `sysctl kern.bootsessionuuid`, a UUID the kernel makes at
+every start, readable without root. With another one, the Mac was off in between, and that time mustn't count for
+`max_minutes`. A cut that didn't sleep the Mac has nothing to undo, so the new watcher drops it, and on battery starts
+another one. One that did is finished as after any restart, because its wake-ups and `disablesleep` outlast a reboot.
+`kern.boottime` moves when the clock is set and the saved start of the cut doesn't, so comparing those could drop a cut
+that still runs, or keep an old one. The watcher reads the UUID when it first needs it, and remembers it. When it can't,
+or the file has none, the cut goes on, and the log says why; the next checks try to add it to the file.
 
 The watcher keeps the last valid config in memory, and a check and its switches work from that one, so a mistake in the
 file never stops `low_battery` or `power_cut`. It notifies and logs once per error, told apart by its text, and again
@@ -410,7 +418,7 @@ specs-agentic-mode/
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
-    ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl, sysctl, the network adapters and routers, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
     ├── state/       # the state directory: the base, the active profile, the power cut, the locks
     ├── helper/      # the embedded root helper and the sudoers rule

@@ -206,6 +206,10 @@ func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadAdapters(ctx)
 }
 
+func (e watchEnv) BootSession(ctx context.Context) (string, error) {
+	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadBootSession(ctx)
+}
+
 // Idle asks the Mac for the time since the last input.
 func (e watchEnv) Idle(ctx context.Context) (time.Duration, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadIdle(ctx)
