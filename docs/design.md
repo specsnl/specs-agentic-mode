@@ -134,6 +134,12 @@ so does `sam uninstall`. An entry changed by hand while a profile is active is a
 user's choice: a profile that leaves the plugin alone keeps it, and one that sets it saves it to put back later. So
 the entries never block a switch.
 
+The record is written before `settings.json`, so the values from before are never only in sam's memory. That first
+version holds whether or not the settings change: entries that go back to the user's value stay in it, and an entry
+that goes from one value of sam's to another has the old one under `previous`. After the settings changed the record
+drops both. When writing the settings fails, the record from before the switch returns. When sam is killed in
+between, the next switch works from that first version.
+
 A dotfiles tool that writes `settings.json` would undo a switch. With chezmoi, the file becomes a template that
 reads `claude-plugins.json`, so the source keeps the user's own values and `chezmoi apply` gives what sam set.
 
