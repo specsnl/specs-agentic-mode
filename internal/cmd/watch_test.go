@@ -80,6 +80,36 @@ func TestWatchEnv_Notify(t *testing.T) {
 	}
 }
 
+// The power cut is saved next to the active profile, so uninstall removes it
+// with the state directory.
+func TestWatchEnv_PowerCut(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+
+	env := watchEnv{d: h.deps(), cmd: newRootCmd(h.deps())}
+
+	if c, err := env.LoadPowerCut(); c != nil || err != nil {
+		t.Errorf("LoadPowerCut without one = %+v, %v", c, err)
+	}
+
+	want := &state.PowerCut{Profile: "server", Since: h.now, Slept: true}
+	if err := env.SavePowerCut(want); err != nil {
+		t.Fatal(err)
+	}
+
+	if saved, err := h.store().LoadPowerCut(); err != nil || !reflect.DeepEqual(saved, want) {
+		t.Errorf("saved %+v, %v; want %+v", saved, err, want)
+	}
+
+	if _, _, err := h.run("uninstall"); err != nil {
+		t.Fatal(err)
+	}
+
+	if c, err := env.LoadPowerCut(); c != nil || err != nil {
+		t.Errorf("LoadPowerCut after uninstall = %+v, %v", c, err)
+	}
+}
+
 func TestInstall_StartsTheWatcher(t *testing.T) {
 	h := newHarness(t)
 
