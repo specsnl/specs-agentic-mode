@@ -43,8 +43,8 @@ Run `task --list` for the full set. The ones used most:
 | `task docs:mod:tidy`   | Tidy the Hextra Hugo module in `docs/go.mod`                                                  |
 | `task dc:shell`        | Shell into the `go-builder` service                                                           |
 
-Run `task checkall` before pushing; it mirrors CI. Every step reports; none of them writes. `task build` runs
-`task lint` first, but not the tests or the Markdown checks.
+Run `task checkall` before pushing; it mirrors CI, apart from the Go tests on macOS, which only CI runs. Every step
+reports; none of them writes. `task build` runs `task lint` first, but not the tests or the Markdown checks.
 
 A new project ships without `go.sum`. The first task that needs it — `build`, `test`, `lint`, `checkall` and the
 like — runs `go mod tidy` to create it. Commit that `go.sum`: CI runs `go mod tidy -diff` and fails without it.
@@ -116,7 +116,9 @@ Rulesets.
   (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`.
 - **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
   checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
-  can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`.
+  can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`. The
+  tests of `InstallScript` and `UninstallScript` run a copy whose paths are in a temporary directory; the scripts
+  themselves take no path to write to, since that would let a caller choose where root writes.
 - **Every command checks the live settings first** (`check.go`) and prints the differences to stderr. A command
   that reports them itself, or touches nothing, sets the `annotationNoCheck` annotation.
 - **Parsers are tested on captured real output** in `internal/mac/testdata`, with placeholder values only: no

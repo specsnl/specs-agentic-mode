@@ -69,17 +69,3 @@ func TestSudoers(t *testing.T) {
 		}
 	}
 }
-
-// The install script checks the rule before it's in place, and refuses a
-// directory others can write to.
-func TestInstallScript(t *testing.T) {
-	for _, want := range []string{"visudo -cf", "stat -f", "-m 0440", "-m 0755", "mv -f"} {
-		if !strings.Contains(helper.InstallScript, want) {
-			t.Errorf("InstallScript lacks %q", want)
-		}
-	}
-
-	if strings.Index(helper.InstallScript, "visudo") > strings.Index(helper.InstallScript, helper.SudoersPath) {
-		t.Error("InstallScript moves the rule into place before visudo checks it")
-	}
-}

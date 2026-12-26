@@ -48,6 +48,10 @@
             "integration_id": 15368
           },
           {
+            "context": "Unit tests (macOS)",
+            "integration_id": 15368
+          },
+          {
             "context": "Dockerfile lint",
             "integration_id": 15368
           },

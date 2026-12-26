@@ -60,6 +60,22 @@ jobs:
           version: '~> v2'
           args: check
 
+  # The root helper and the install scripts run on macOS's own /bin/sh and stat.
+  macos-tests:
+    name: Unit tests (macOS)
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
   dockerfile-lint:
     name: Dockerfile lint
     runs-on: ubuntu-26.04
