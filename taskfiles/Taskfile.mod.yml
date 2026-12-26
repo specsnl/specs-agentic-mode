@@ -1,0 +1,11 @@
+# https://taskfile.dev
+version: "3"
+
+tasks:
+
+  test:
+    desc: Run the tests of the Herdr mod
+    cmds:
+      - task: :dc:run:node
+        vars:
+          SUB_CMD: "node --test 'herdr/test/*.test.mjs'"
