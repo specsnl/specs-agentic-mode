@@ -139,6 +139,19 @@ func (s Store) LoadActive() (Active, bool, error) {
 // SaveActive writes the active profile.
 func (s Store) SaveActive(a Active) error { return s.write(ActiveFile, a) }
 
+// DropSwitchBack removes back from the active profile, and leaves the rest. It
+// changes nothing when another switch replaced it in the meantime.
+func (s Store) DropSwitchBack(back SwitchBack) error {
+	a, ok, err := s.LoadActive()
+	if err != nil || !ok || a.SwitchBack == nil || *a.SwitchBack != back {
+		return err
+	}
+
+	a.SwitchBack = nil
+
+	return s.SaveActive(a)
+}
+
 // LoadPowerCut reads the power cut; nil without one.
 func (s Store) LoadPowerCut() (*PowerCut, error) {
 	var c PowerCut

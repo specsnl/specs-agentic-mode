@@ -188,6 +188,15 @@ func (e watchEnv) SavePowerCut(c *state.PowerCut) error {
 	return store.SavePowerCut(c)
 }
 
+func (e watchEnv) DropSwitchBack(back state.SwitchBack) error {
+	store, err := state.Open(e.d.env)
+	if err != nil {
+		return err
+	}
+
+	return store.DropSwitchBack(back)
+}
+
 func (e watchEnv) Adapters(ctx context.Context) ([]string, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadAdapters(ctx)
 }

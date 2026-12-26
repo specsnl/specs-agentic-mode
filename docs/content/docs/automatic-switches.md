@@ -82,7 +82,8 @@ profiles:
 
 Power alone doesn't count after `away`: a Mac charging at the office is still away from home. A `sam use` by hand
 drops the switch back, so the watcher never undoes a profile you chose. `sam status` shows a pending one, and it
-survives a restart of the watcher.
+survives a restart of the watcher. When the config no longer has the profile to switch back to, the watcher drops the
+switch back and notifies you once; the active profile stays.
 
 ## Networks
 
