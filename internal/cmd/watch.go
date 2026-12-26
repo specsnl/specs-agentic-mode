@@ -14,6 +14,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 	"github.com/specsnl/specs-agentic-mode/internal/watch"
+	"github.com/specsnl/specs-agentic-mode/internal/xdg"
 )
 
 // streamRetry is how long the watcher waits before it starts pmset -g pslog
@@ -30,7 +31,8 @@ func newWatchCmd(d deps) *cobra.Command {
 		Short: "Run by launchd: switch automatically on power, adapter, battery and lid events",
 		Long: `Run by the launchd agent nl.specs.agentic-mode.watch that install loads; it
 keeps running until it's stopped, and writes what it does to stderr, which the
-agent sends to ~/Library/Logs/specs-agentic-mode/watch.log.
+agent sends to ~/Library/Logs/specs-agentic-mode/watch.log. The log stays below
+1 MB: the oldest lines go first.
 
 It checks on every power source change (pmset -g pslog) and every
 watch.interval_seconds of the config, 30 by default, and acts on the active
@@ -71,6 +73,8 @@ starts the new version.`,
 			fmt.Fprintf(cmd.ErrOrStderr(), "%s watching, version %s\n", d.clock().Format(time.DateTime), Version)
 
 			for {
+				d.trimLog()
+
 				if err := w.Check(ctx); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", d.clock().Format(time.DateTime), err)
 				}
@@ -91,6 +95,19 @@ starts the new version.`,
 				}
 			}
 		},
+	}
+}
+
+// trimLog keeps the agent's log below its limit. A failure only goes to the
+// debug log: the watcher runs without it, and it would repeat at every check.
+func (d deps) trimLog() {
+	home, err := xdg.Home(d.env)
+	if err == nil {
+		err = launchd.TrimLog(launchd.LogPath(home))
+	}
+
+	if err != nil {
+		slog.Debug("the log isn't trimmed", "err", err)
 	}
 }
 

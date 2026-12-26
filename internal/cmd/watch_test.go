@@ -16,6 +16,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
+	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
@@ -225,6 +226,52 @@ func TestWatch_ExitsAfterAnUpgrade(t *testing.T) {
 
 	if want := [][]string{{"pmset", "-a", "disablesleep", "0"}}; !slices.EqualFunc(h.mac.HelperCalls(), want, slices.Equal) {
 		t.Errorf("helper calls = %q, want %q", h.mac.HelperCalls(), want)
+	}
+}
+
+// The watcher trims its log before it checks, and checks also when it can't.
+func TestWatch_TrimsTheLog(t *testing.T) {
+	for name, prepare := range map[string]func(h *harness) (string, int64){
+		"long": func(h *harness) (string, int64) {
+			return h.watcherLog(strings.Repeat("line\n", launchd.LogLimit/5)), launchd.LogLimit / 2
+		},
+		"not a file": func(h *harness) (string, int64) {
+			path := launchd.LogPath(h.home)
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			return path, launchd.LogLimit
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.installed("server")
+			path, limit := prepare(h)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			checked := false
+			handle := h.runner.Handle
+			h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+				if c.Command.Name == mac.Ifconfig {
+					checked = true
+
+					if info, err := os.Stat(path); err != nil || info.Size() >= limit {
+						t.Errorf("at the check, the log is %+v, %v; want it below %d bytes", info, err, limit)
+					}
+
+					cancel()
+				}
+
+				return handle(c)
+			}
+
+			if _, _, err := h.runContext(ctx, "watch"); err != nil || !checked {
+				t.Errorf("watch = %v, checked %v", err, checked)
+			}
+		})
 	}
 }
 
