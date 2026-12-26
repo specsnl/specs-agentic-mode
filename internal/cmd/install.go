@@ -159,34 +159,16 @@ func looksLikeServer(s mac.Settings) bool {
 	return false
 }
 
-// installHelper writes the helper and the sudoers rule to temporary files and
-// moves them into place as root.
+// installHelper installs the helper and the sudoers rule as root.
 func (d deps) installHelper(cmd *cobra.Command, user string) error {
 	rule, err := helper.Sudoers(user)
 	if err != nil {
 		return err
 	}
 
-	tmp, err := os.MkdirTemp("", "specs-agentic-mode-install-")
-	if err != nil {
-		return fmt.Errorf("install the helper: %w", err)
-	}
-
-	defer os.RemoveAll(tmp) //nolint:errcheck // a temporary directory
-
-	script, sudoers := filepath.Join(tmp, "helper"), filepath.Join(tmp, "sudoers")
-
-	if err := os.WriteFile(script, helper.Script, 0o644); err != nil { //nolint:gosec // root installs it 0755
-		return fmt.Errorf("install the helper: %w", err)
-	}
-
-	if err := os.WriteFile(sudoers, rule, 0o644); err != nil { //nolint:gosec // root installs it 0440
-		return fmt.Errorf("install the helper: %w", err)
-	}
-
 	fmt.Fprintln(cmd.OutOrStdout(), "Installing the root helper and its sudoers rule; sudo may ask for your password.")
 
-	return d.runAsRoot(cmd.Context(), cmd, helper.InstallScript, script, sudoers)
+	return d.runAsRoot(cmd.Context(), cmd, helper.InstallScript, string(helper.Script), string(rule))
 }
 
 // loadAgent (re)starts the watcher: out with the old one, in with the new one.

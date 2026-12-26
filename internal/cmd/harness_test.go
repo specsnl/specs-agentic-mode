@@ -72,12 +72,7 @@ func (h *harness) root(c infratest.Call) ([]byte, error) {
 
 	switch args[2] {
 	case helper.InstallScript:
-		script, err := os.ReadFile(args[4])
-		if err != nil {
-			return nil, err
-		}
-
-		return nil, os.WriteFile(h.helper, script, 0o600)
+		return nil, os.WriteFile(h.helper, []byte(args[4]), 0o600)
 	case helper.UninstallScript:
 		return nil, os.Remove(h.helper)
 	}

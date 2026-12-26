@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,28 +20,6 @@ import (
 func TestInstall(t *testing.T) {
 	h := newHarness(t)
 	own := h.mac.State().Settings
-
-	// What root gets: read the temporary files while sudo runs.
-	var script, rule []byte
-
-	h.mac.Other = func(c infratest.Call) ([]byte, error) {
-		if args := c.Command.Args; c.Command.Name == sudo && args[0] == "/bin/sh" {
-			if args[2] != helper.InstallScript || len(args) != 6 {
-				t.Errorf("sudo runs %q", args)
-			}
-
-			var err error
-			if script, err = os.ReadFile(args[4]); err != nil {
-				t.Error(err)
-			}
-
-			if rule, err = os.ReadFile(args[5]); err != nil {
-				t.Error(err)
-			}
-		}
-
-		return h.root(c)
-	}
 
 	stdout, stderr, err := h.run("install")
 	if err != nil || stderr != "" {
@@ -59,9 +38,16 @@ func TestInstall(t *testing.T) {
 		t.Errorf("active = %+v, %v, %v; want the fallback profile", active, ok, err)
 	}
 
-	if string(script) != string(helper.Script) || !strings.HasPrefix(string(rule), "# ") ||
-		!strings.Contains(string(rule), "alice ALL=(root) NOPASSWD: "+helper.Path+" *") {
-		t.Errorf("root got the helper %d bytes and the rule %q", len(script), rule)
+	rule, err := helper.Sudoers("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Their text, not files: another program of the user could change those
+	// while sudo waits for the password.
+	want := []string{"/bin/sh", "-c", helper.InstallScript, "specs-agentic-mode", string(helper.Script), string(rule)}
+	if calls := h.sudoCalls(); len(calls) != 1 || !slices.Equal(calls[0].Command.Args, want) {
+		t.Errorf("sudo ran %+v, want %q", calls, want)
 	}
 
 	plist, err := os.ReadFile(launchd.PlistPath(h.home))
