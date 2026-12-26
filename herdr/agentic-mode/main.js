@@ -26,8 +26,8 @@ const MENU_NOTE = 44;
 
 function staleText(n) {
   return n === 1
-    ? "1 Claude session started before the switch changed its plugins: run /reload-plugins or restart it"
-    : `${n} Claude sessions started before the switch changed their plugins: run /reload-plugins or restart them`;
+    ? "1 Claude session started before sam changed its plugins: run /reload-plugins or restart it"
+    : `${n} Claude sessions started before sam changed their plugins: run /reload-plugins or restart them`;
 }
 
 // A popup is 260px high unless told otherwise, and opens downward from the
@@ -130,13 +130,14 @@ async function syncPalette(profiles) {
   await writeTextFile(path, `${JSON.stringify(json, null, 2)}\n`, text);
 }
 
-// Reads sam's status and profiles, and which Claude sessions started before the
-// last switch that changed their plugins, into the shared state the bar and its
-// menu draw from. Does nothing during a switch, and drops what it read when one
-// started meanwhile: the switch reads the state itself when it's done.
+// Reads sam's status and profiles, and which Claude sessions started before sam
+// last changed their plugins, into the shared state the bar and its menu draw
+// from. Does nothing during a switch, and drops what it read when one started
+// meanwhile: the switch reads the state itself when it's done.
 async function load(bar) {
   if (bar.switching) return;
   const switches = bar.switches;
+  const startedAt = Date.now();
   try {
     const [status, profiles] = await Promise.all([sam(["status", "--json"]), sam(["profiles", "--json"])]);
     const st = JSON.parse(status);
@@ -147,10 +148,15 @@ async function load(bar) {
 
     // Only a switch that changed the Claude Code plugins leaves sessions behind.
     // A switch the bar sees for the first time counts as one when the profile
-    // sets plugins at all.
+    // sets plugins at all. Re-applying the same profile keeps its since, so the
+    // plugins then changed at some time after they were last seen. Taking the
+    // start of that time never marks a session that already has the new ones.
     let pluginsChangedAt = prev.pluginsChangedAt ?? null;
     if (!("seenSince" in prev)) pluginsChangedAt = plugins === "null" ? null : since;
-    else if (since !== prev.seenSince && plugins !== prev.seenPlugins) pluginsChangedAt = since;
+    else if (plugins !== prev.seenPlugins) {
+      if (since !== prev.seenSince) pluginsChangedAt = since;
+      else if (bar.seenAt !== null) pluginsChangedAt = new Date(bar.seenAt).toISOString();
+    }
 
     const changed = Date.parse(pluginsChangedAt ?? "");
     let stale = [];
@@ -160,6 +166,7 @@ async function load(bar) {
     }
 
     if (bar.switches !== switches) return;
+    bar.seenAt = startedAt;
     setShared(STATE, {
       installed: st.installed,
       profile: st.profile?.name ?? null,
@@ -186,6 +193,7 @@ async function use(name, bar) {
   setShared(STATE, { ...(shared(STATE) ?? {}), switching: name });
   try {
     const out = await sam(["use", name]);
+    if (bar.seenAt !== null) bar.seenAt = Date.now();
     notify({ title: `Profile ${name}`, body: out.trim(), level: "success" });
   } catch (e) {
     notify({ title: `sam use ${name}`, body: String(e.message ?? e), level: "warning", timeout: 15000 });
@@ -199,6 +207,8 @@ export default class AgenticMode extends View {
     this.cache = {};
     this.switches = 0;
     this.switching = false;
+    // When this copy last saw the plugins as they are in the shared state.
+    this.seenAt = null;
     this.menu = Boolean(props()?.menu);
     this.machine = null;
     this.remotes = {};

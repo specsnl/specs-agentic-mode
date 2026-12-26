@@ -117,6 +117,101 @@ test("only Claude sessions on this Mac from before the switch are marked", async
   assert.ok(!herdr.ran.some((line) => line.includes("mcmac")), "no program asks about the other machine's session");
 });
 
+// A Mac whose active profile turns a plugin off, seen by the bar, with a Claude
+// session from after that switch. The clock only moves when the test moves it.
+async function reapplying(t) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-05T12:00:00Z") });
+  const herdr = new FakeHerdr();
+  herdr.macs[LOCAL] = mac({ claude_plugins: PLUGINS_OFF });
+  herdr.claude("t1", 500, HOUR);
+  const bar = await herdr.open();
+  assert.equal(bar.text(), "sam: server");
+
+  const wait = (seconds) => t.mock.timers.tick(seconds * 1000);
+  // sam keeps since when the profile stays the same.
+  const reapply = (plugins) => { herdr.macs[LOCAL].status.claude_plugins = plugins; };
+  return { herdr, bar, wait, reapply };
+}
+
+test("re-applying a profile with other plugins marks the sessions from before it", async (t) => {
+  const { herdr, bar, wait, reapply } = await reapplying(t);
+
+  wait(20);
+  reapply({ ...PLUGINS_OFF, "other@market": false });
+  // Started after the change, but before the bar sees it.
+  wait(5);
+  herdr.claude("t2", 501);
+  wait(5);
+  await bar.tick();
+  assert.equal(bar.text(), "sam: server · ↻ 1");
+
+  wait(30);
+  await bar.tick();
+  assert.equal(bar.text(), "sam: server · ↻ 1", "the mark stays");
+
+  herdr.claude("t1", 502);
+  await bar.tick();
+  assert.equal(bar.text(), "sam: server", "a restarted session has the new plugins");
+});
+
+test("re-applying a profile that no longer sets plugins marks the sessions too", async (t) => {
+  const { bar, wait, reapply } = await reapplying(t);
+
+  wait(30);
+  reapply(null);
+  await bar.tick();
+  assert.equal(bar.text(), "sam: server · ↻ 1");
+});
+
+test("re-applying from the bar marks every session from before it", async (t) => {
+  const { herdr, bar, wait, reapply } = await reapplying(t);
+  herdr.onUse = () => { reapply(null); };
+
+  wait(20);
+  herdr.claude("t2", 501);
+  wait(5);
+  herdr.send("agentic-mode.use-server");
+  await settle();
+  assert.equal(bar.text(), "sam: server · ↻ 2");
+});
+
+test("re-applying a profile without a plugin change marks nothing", async (t) => {
+  const { herdr, bar, wait } = await reapplying(t);
+  herdr.onUse = () => {};
+
+  wait(30);
+  herdr.send("agentic-mode.use-server");
+  await settle();
+  assert.equal(bar.text(), "sam: server");
+  await bar.tick();
+  assert.equal(bar.text(), "sam: server");
+});
+
+test("a plugin change the bar only sees after a restart marks nothing", async (t) => {
+  const { herdr, wait, reapply } = await reapplying(t);
+
+  wait(HOUR);
+  reapply(null);
+  const restarted = await herdr.open();
+  assert.equal(restarted.text(), "sam: server");
+  wait(30);
+  await restarted.tick();
+  assert.equal(restarted.text(), "sam: server");
+
+  reapply(PLUGINS_OFF);
+  await restarted.tick();
+  assert.equal(restarted.text(), "sam: server · ↻ 1", "a change it does see marks again");
+});
+
+test("a mark survives a restart of the bar", async (t) => {
+  const { herdr, bar, wait, reapply } = await reapplying(t);
+
+  wait(30);
+  reapply(null);
+  await bar.tick();
+  assert.equal((await herdr.open()).text(), "sam: server · ↻ 1");
+});
+
 test("a switch from the bar's menu", async () => {
   const herdr = new FakeHerdr();
   const bar = await herdr.open();
