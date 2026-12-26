@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -34,6 +35,9 @@ type Mac struct {
 	// Gateways are the routers of the networks the Mac is on, which netstat
 	// and arp show.
 	Gateways []mac.Gateway
+
+	// Idle is the time since the last input; set it before the run.
+	Idle time.Duration
 }
 
 // New returns a fake laptop on power with the lid open, SSH off, and macOS's
@@ -94,6 +98,8 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		}
 
 		return fmt.Appendf(nil, "+-o IOPMrootDomain\n    {\n      \"AppleClamshellState\" = %s\n    }\n", yesNo(st.Lid.Closed)), nil
+	case mac.IOReg + " -r -c IOHIDSystem -d 1":
+		return fmt.Appendf(nil, "+-o IOHIDSystem\n    {\n      \"HIDIdleTime\" = %d\n    }\n", m.Idle.Nanoseconds()), nil
 	case mac.Networksetup + " -listallhardwareports":
 		return hardwarePorts(m.Ports), nil
 	case mac.Ifconfig:

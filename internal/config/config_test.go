@@ -244,6 +244,29 @@ func TestParse_NullTurnsASwitchOff(t *testing.T) {
 }
 
 // A profile the defaults don't have starts empty: the base.
+// A power_cut from before in_use_minutes, also in a profile without a default.
+func TestParse_InUseMinutes(t *testing.T) {
+	const cut = "max_minutes: 60, min_battery_percent: 20, wake_every_minutes: 30"
+
+	for _, tt := range []struct {
+		name, profile, cut string
+		want               time.Duration
+	}{
+		{"left out in server", "server", "max_minutes: 60", 5 * time.Minute},
+		{"set in server", "server", "in_use_minutes: 1", time.Minute},
+		{"left out in another profile", "travel", cut, 5 * time.Minute},
+		{"set in another profile", "travel", cut + ", in_use_minutes: 60", time.Hour},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := parse(t, "profiles:\n  "+tt.profile+":\n    power_cut: { "+tt.cut+" }\n")
+
+			if got := cfg.Profiles[tt.profile].PowerCut.InUse(); got != tt.want {
+				t.Errorf("InUse = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParse_AddedProfile(t *testing.T) {
 	cfg := parse(t, `
 fallback_profile: travel
@@ -306,6 +329,8 @@ func TestParse_InvalidValues(t *testing.T) {
 		{"percent", "profiles:\n  hybrid:\n    low_battery: { min_battery_percent: 100 }\n", "min_battery_percent: 100"},
 		{"max minutes", "profiles:\n  server:\n    power_cut: { max_minutes: 0 }\n", "power_cut.max_minutes: 0"},
 		{"wake minutes", "profiles:\n  server:\n    power_cut: { wake_every_minutes: 2000 }\n", "wake_every_minutes: 2000"},
+		{"in use minutes", "profiles:\n  server:\n    power_cut: { in_use_minutes: 0 }\n", "power_cut.in_use_minutes: 0 is not between 1 and 60"},
+		{"in use minutes max", "profiles:\n  server:\n    power_cut: { in_use_minutes: 61 }\n", "power_cut.in_use_minutes: 61"},
 		{"type", "profiles:\n  server:\n    ssh: maybe\n", "cannot unmarshal"},
 		{"network mac", "profiles:\n  laptop:\n    network: [{ gateway_mac: router, switch_to: hybrid }]\n", `profiles.laptop.network[0].gateway_mac: "router" is not a MAC address`},
 		{"network twice", "profiles:\n  laptop:\n    network:\n      - { gateway_mac: \"aa:bb:cc:dd:ee:ff\", switch_to: hybrid }\n      - { gateway_mac: \"AA:BB:CC:DD:EE:FF\", switch_to: server }\n", "profiles.laptop.network[1].gateway_mac: aa:bb:cc:dd:ee:ff is also network[0]"},

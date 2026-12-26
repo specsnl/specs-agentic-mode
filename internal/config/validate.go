@@ -19,6 +19,7 @@ const (
 	maxDisplayMinutes  = 24 * 60
 	maxPowerCutMinutes = 7 * 24 * 60
 	maxWakeMinutes     = 24 * 60
+	maxInUseMinutes    = 60
 
 	minIntervalSeconds = 5
 	maxIntervalSeconds = 10 * 60
@@ -157,6 +158,10 @@ func (c Config) validateSwitches(name string, p *Profile, at func(string) string
 		minutes("power_cut.max_minutes", pc.MaxMinutes, maxPowerCutMinutes)
 		percent("power_cut.min_battery_percent", pc.MinBatteryPercent)
 		minutes("power_cut.wake_every_minutes", pc.WakeEveryMinutes, maxWakeMinutes)
+
+		if v := pc.InUseMinutes; v != nil {
+			minutes("power_cut.in_use_minutes", *v, maxInUseMinutes)
+		}
 	}
 
 	if lb := p.LowBattery; lb != nil {

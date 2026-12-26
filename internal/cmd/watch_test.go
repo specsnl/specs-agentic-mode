@@ -203,6 +203,16 @@ func TestWatchEnv_PowerCut(t *testing.T) {
 	}
 }
 
+func TestWatchEnv_Idle(t *testing.T) {
+	h := newHarness(t)
+	h.mac.Idle = time.Minute
+
+	idle, err := watchEnv{d: h.deps(), cmd: newRootCmd(h.deps())}.Idle(t.Context())
+	if err != nil || idle != time.Minute {
+		t.Errorf("Idle = %v, %v; want 1m", idle, err)
+	}
+}
+
 func TestInstall_StartsTheWatcher(t *testing.T) {
 	h := newHarness(t)
 
