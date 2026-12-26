@@ -51,8 +51,10 @@ A plugin you turn back on (or off) yourself while a profile is active, with `/pl
 - `sam use` with the same profile sets it again, and keeps your value to put back later.
 - A switch to a profile that leaves the plugin alone keeps your value.
 
-So the plugins never stop a switch. A settings file that isn't valid JSON is left alone: the switch still happens,
-and every command warns about the file until it's fixed.
+So the plugins never stop a switch. When `settings.json` or `installed_plugins.json` isn't valid JSON, the switch
+still happens but leaves the plugins as they are, and every command warns about the file until it's fixed. Then run
+`sam use` with the active profile again to set the plugins. `sam uninstall` puts your values back without
+`installed_plugins.json`.
 
 ## With chezmoi
 

@@ -146,8 +146,8 @@ func (d deps) status(w *world) (status, error) {
 		st.ClaudePlugins = w.claudeRec.Applied
 	}
 
-	if w.claudeErr != nil {
-		st.Warnings = append(st.Warnings, w.claudeErr.Error())
+	for _, err := range w.claudeWarnings() {
+		st.Warnings = append(st.Warnings, err.Error())
 	}
 
 	version, err := helper.InstalledVersion(d.helper())
