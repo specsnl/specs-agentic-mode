@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -157,25 +156,32 @@ func (w *world) claudeWarnings() []error {
 	return errs
 }
 
-// claudeDifference is the plugin entries that differ from what the active
-// profile set: changed by hand, or removed. It only looks at the plugins the
-// profile sets, so it never differs from the base.
+// claudeDifference is the plugin entries that using the active profile again
+// would change: one it sets that was changed by hand or removed, and one that
+// sam set for another profile and couldn't put back at the switch.
+//
+// A profile's bare name no longer matches a plugin that was uninstalled. Its
+// entry isn't left over from another profile, and does nothing, so it's no
+// difference.
 func (w *world) claudeDifference() *profile.Difference {
 	if w.active == nil || w.claudeErr != nil || w.pluginsErr != nil {
 		return nil
 	}
 
-	want := w.claudeWant(w.active.Applied.Claude).Entries()
+	want := w.claudeWant(w.active.Applied.Claude)
+	named := claude.Resolve(w.active.Applied.Claude, slices.Collect(maps.Keys(w.claudeRec.Applied)))
+	changes, _ := claude.Plan(w.claudeLive, w.claudeRec, want)
 
 	var live, expected []string
 
-	for _, id := range slices.Sorted(maps.Keys(want)) {
-		if bytes.Equal(w.claudeLive[id], want[id]) {
+	for _, id := range slices.Sorted(maps.Keys(changes)) {
+		_, wanted := want[id]
+		if _, uninstalled := named[id]; uninstalled && !wanted {
 			continue
 		}
 
 		live = append(live, id+" "+claude.Entry(w.claudeLive[id]))
-		expected = append(expected, id+" "+claude.Entry(want[id]))
+		expected = append(expected, id+" "+claude.Entry(changes[id]))
 	}
 
 	if len(live) == 0 {

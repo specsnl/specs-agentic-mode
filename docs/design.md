@@ -174,6 +174,12 @@ so does `sam uninstall`. An entry changed by hand while a profile is active is a
 user's choice: a profile that leaves the plugin alone keeps it, and one that sets it saves it to put back later. So
 the entries never block a switch.
 
+After a switch that had to leave the plugins alone, the record still has the entries of the profile before. So the
+difference is what `sam use` with the active profile would change, worked out by the same code: the entries the profile
+sets, and those it leaves alone that still have the value sam gave them and had another one before. An entry changed by
+hand since is no difference in a profile that leaves it alone. Neither is the entry of a plugin the active profile names
+by its bare name that was uninstalled since: no other profile left it, and it does nothing.
+
 The record is written before `settings.json`, so the values from before are never only in sam's memory. That first
 version holds whether or not the settings change: entries that go back to the user's value stay in it, and an entry
 that goes from one value of sam's to another has the old one under `previous`. After the settings changed the record

@@ -25,7 +25,8 @@ warning: profile hybrid has changed since it was applied: `sam use hybrid` appli
 | profile `<name>` has changed  | The profile in the config changed after it was applied | `sam use <name>` applies it      | revert the config           |
 
 The Claude Code plugins count too: a plugin the active profile turned off or on that you changed since shows as
-`claude-plugins`. It never stops a switch; see [Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
+`claude-plugins`, and so does one that a switch couldn't put back. It never stops a switch; see
+[Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
 
 ## `sam base save`
 

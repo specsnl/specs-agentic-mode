@@ -2,12 +2,22 @@ package cmd
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/infra"
+	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/profile"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
@@ -251,7 +261,7 @@ func TestClaudePlugins_InvalidInstalled(t *testing.T) {
 
 	h.installPlugins("crit@example-market")
 
-	if _, stderr, err := h.run("use", "laptop"); err != nil || stderr != "" {
+	if _, stderr, err := h.run("use", "laptop"); err != nil || stderr != "warning: "+leftover+"\n" {
 		t.Errorf("use laptop with the list back = %v, stderr %q", err, stderr)
 	}
 
@@ -415,4 +425,337 @@ func TestUse_ClaudePluginList(t *testing.T) {
 	if got := readFile(t, path); got != listSettings {
 		t.Errorf("the settings back in laptop =\n%s", got)
 	}
+}
+
+// leftover is crit still off in laptop, which leaves it alone.
+const leftover = "claude-plugins is crit@example-market off, differs from profile laptop (crit@example-market on): " +
+	"`sam use laptop` restores it, or change the config"
+
+// wantDifferences checks the differences that status --json has.
+func (h *harness) wantDifferences(want ...profile.Difference) {
+	h.t.Helper()
+
+	stdout, _, err := h.run("status", "--json")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+
+	var st struct {
+		Differences []profile.Difference `json:"differences"`
+	}
+
+	if err := json.Unmarshal([]byte(stdout), &st); err != nil {
+		h.t.Fatal(err)
+	}
+
+	if !slices.Equal(st.Differences, want) {
+		h.t.Errorf("differences = %+v, want %+v", st.Differences, want)
+	}
+}
+
+// leaveCrit switches from server to laptop while Claude Code's settings or its
+// list of plugins can't be read, so crit stays off, and makes the file
+// readable again.
+func (h *harness) leaveCrit(file string) {
+	h.t.Helper()
+
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(userSettings)
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "server"); err != nil {
+		h.t.Fatal(err)
+	}
+
+	settings, warning := readFile(h.t, path), pluginsWarning
+
+	if file == "settings.json" {
+		h.claudeSettings("{")
+
+		warning = "aren't valid JSON"
+	} else {
+		h.breakPlugins()
+	}
+
+	if _, stderr, err := h.run("use", "laptop"); err != nil || !strings.Contains(stderr, "the Claude Code plugins are unchanged") {
+		h.t.Fatalf("use laptop = %v, stderr %q", err, stderr)
+	}
+
+	// Only the warning about the file, as long as it can't be read.
+	_, stderr, _ := h.run("profiles")
+	if strings.Count(stderr, "warning: ") != 1 || !strings.Contains(stderr, warning) {
+		h.t.Errorf("profiles with a broken %s: stderr %q", file, stderr)
+	}
+
+	h.wantDifferences()
+
+	h.claudeSettings(settings)
+	h.installPlugins("crit@example-market")
+}
+
+// An entry a switch couldn't put back is a difference until the profile is
+// used again, or until another one is.
+func TestClaudePlugins_Leftover(t *testing.T) {
+	for _, file := range []string{"settings.json", "installed_plugins.json"} {
+		for _, target := range []string{"laptop", "hybrid"} {
+			t.Run(file+", then "+target, func(t *testing.T) {
+				h := newHarness(t)
+				h.leaveCrit(file)
+
+				if stdout, _, _ := h.run("status"); !strings.Contains(stdout, "Differences:\n  - "+leftover+"\n") {
+					t.Errorf("status = %s", stdout)
+				}
+
+				h.wantDifferences(profile.Difference{
+					Kind: profile.KindProfile, Setting: profile.Claude, Profile: "laptop",
+					Live: "crit@example-market off", Expected: "crit@example-market on",
+				})
+
+				if _, stderr, _ := h.run("profiles"); stderr != "warning: "+leftover+"\n" {
+					t.Errorf("profiles: stderr %q", stderr)
+				}
+
+				stdout, _, err := h.run("use", target)
+				if err != nil || !strings.Contains(stdout, "  claude plugins: crit@example-market on\n") {
+					t.Errorf("use %s = %q, %v", target, stdout, err)
+				}
+
+				if got := readFile(t, filepath.Join(h.home, ".claude", "settings.json")); got != userSettings {
+					t.Errorf("the settings =\n%s", got)
+				}
+
+				h.wantDifferences()
+			})
+		}
+	}
+}
+
+// What a leftover entry is by now, or was before sam set it, decides whether
+// there is anything to put back.
+func TestClaudePlugins_LeftoverValues(t *testing.T) {
+	const crit = "crit@example-market"
+
+	on, off := json.RawMessage("true"), json.RawMessage("false")
+	entry := func(v json.RawMessage) string { return fmt.Sprintf(`{"enabledPlugins": {%q: %s}}`, crit, v) }
+
+	tests := []struct {
+		name     string
+		live     string
+		rec      claude.Record
+		expected string
+		liveNow  string
+	}{
+		{"changed by hand", entry(on), claude.Record{Saved: claude.Entries{crit: nil}}, "", ""},
+		{"removed by hand", "{}", claude.Record{Saved: claude.Entries{crit: on}}, "", ""},
+		{"off before too", entry(off), claude.Record{Saved: claude.Entries{crit: off}}, "", ""},
+		{"no entry before", entry(off), claude.Record{Saved: claude.Entries{crit: nil}}, "not set", "off"},
+		{
+			"a list before", entry(off),
+			claude.Record{Saved: claude.Entries{crit: json.RawMessage(`["^1.0.0"]`)}},
+			`["^1.0.0"]`, "off",
+		},
+		// A switch that stopped halfway, from a profile with crit on to one with
+		// it off: before and after it wrote the settings.
+		{
+			"stopped before the settings", entry(on),
+			claude.Record{Saved: claude.Entries{crit: nil}, Previous: claude.Plugins{crit: true}},
+			"not set", "on",
+		},
+		{
+			"stopped after the settings", entry(off),
+			claude.Record{Saved: claude.Entries{crit: nil}, Previous: claude.Plugins{crit: true}},
+			"not set", "off",
+		},
+		{
+			"stopped before the settings, and on before", entry(on),
+			claude.Record{Saved: claude.Entries{crit: on}, Previous: claude.Plugins{crit: true}},
+			"", "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.installPlugins(crit)
+			h.claudeSettings(tt.live)
+			h.installed("laptop")
+
+			tt.rec.Applied = claude.Plugins{crit: false}
+			if err := claude.SaveRecord(h.store(), tt.rec); err != nil {
+				t.Fatal(err)
+			}
+
+			var want []profile.Difference
+			if tt.expected != "" {
+				want = append(want, profile.Difference{
+					Kind: profile.KindProfile, Setting: profile.Claude, Profile: "laptop",
+					Live: crit + " " + tt.liveNow, Expected: crit + " " + tt.expected,
+				})
+			}
+
+			h.wantDifferences(want...)
+
+			if _, _, err := h.run("use", "laptop"); err != nil {
+				t.Fatal(err)
+			}
+
+			h.wantDifferences()
+		})
+	}
+}
+
+// The entry of a plugin that server turned off, and that was uninstalled since,
+// isn't left over from another profile. In laptop it would be.
+func TestClaudePlugins_Uninstalled(t *testing.T) {
+	h := newHarness(t)
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(userSettings)
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "server"); err != nil {
+		t.Fatal(err)
+	}
+
+	server := readFile(t, path)
+
+	h.installPlugins()
+	h.wantDifferences()
+
+	// Claude Code removed the entry too.
+	h.claudeSettings("{}")
+	h.wantDifferences()
+
+	// Installed again, it's a plugin server turns off.
+	h.installPlugins("crit@example-market")
+	h.wantDifferences(profile.Difference{
+		Kind: profile.KindProfile, Setting: profile.Claude, Profile: "server",
+		Live: "crit@example-market not set", Expected: "crit@example-market off",
+	})
+
+	h.claudeSettings(server)
+	h.installPlugins()
+
+	for _, name := range []string{"server", "laptop"} {
+		if _, stderr, err := h.run("use", name); err != nil || stderr != "" {
+			t.Errorf("use %s = %v, stderr %q", name, err, stderr)
+		}
+
+		h.wantDifferences()
+	}
+
+	if got := readFile(t, path); got != userSettings {
+		t.Errorf("the settings in laptop =\n%s", got)
+	}
+}
+
+// Uninstalling a plugin doesn't hide what another profile left.
+func TestClaudePlugins_LeftoverUninstalled(t *testing.T) {
+	h := newHarness(t)
+	h.leaveCrit("settings.json")
+	h.installPlugins()
+
+	if _, stderr, _ := h.run("profiles"); stderr != "warning: "+leftover+"\n" {
+		t.Errorf("profiles: stderr %q", stderr)
+	}
+
+	if _, _, err := h.run("use", "laptop"); err != nil {
+		t.Fatal(err)
+	}
+
+	h.wantDifferences()
+}
+
+// Without an active profile there is none to use again, and after uninstall
+// nothing is left.
+func TestClaudePlugins_LeftoverWithoutProfile(t *testing.T) {
+	h := newHarness(t)
+	h.leaveCrit("settings.json")
+
+	active := h.store().Path(state.ActiveFile)
+	data := readFile(t, active)
+
+	if err := os.Remove(active); err != nil {
+		t.Fatal(err)
+	}
+
+	h.wantDifferences()
+
+	if err := os.WriteFile(active, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := h.run("uninstall"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readFile(t, filepath.Join(h.home, ".claude", "settings.json")); got != userSettings {
+		t.Errorf("the settings after uninstall =\n%s", got)
+	}
+
+	h.wantDifferences()
+}
+
+// After an automatic switch that left the entry, the watcher tells once the
+// settings are readable again.
+func TestWatch_ClaudeLeftover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.writeConfig("profiles:\n  server:\n    power_cut: null\n    low_battery: { min_battery_percent: 50, switch_to: laptop }\n")
+		h.installPlugins("crit@example-market")
+		path := h.claudeSettings(userSettings)
+		h.installed("laptop")
+
+		if _, stderr, err := h.run("use", "server"); err != nil || stderr != "" {
+			t.Fatalf("use server = %v, stderr %q", err, stderr)
+		}
+
+		server := readFile(t, path)
+
+		notified := func() int {
+			var n int
+
+			for _, c := range h.runner.Calls() {
+				if strings.Contains(c.Command.String(), "The live settings differ from laptop: see sam status.") {
+					n++
+				}
+			}
+
+			return n
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		h.stream = func(ctx context.Context, _ infra.Command, _ func(string)) error {
+			defer cancel()
+
+			h.claudeSettings("{")
+			h.mac.Set(func(st *mac.State) {
+				st.Supply = mac.Supply{Source: mac.Battery, BatteryPercent: new(40)}
+			})
+			time.Sleep(3 * time.Minute)
+
+			if active, _, err := h.store().LoadActive(); err != nil || active.Profile != "laptop" {
+				t.Errorf("the active profile = %+v, %v; want laptop", active, err)
+			}
+
+			if n := notified(); n != 0 {
+				t.Errorf("notified %d times with settings it can't read", n)
+			}
+
+			h.claudeSettings(server)
+			time.Sleep(3 * time.Minute)
+
+			return nil
+		}
+
+		_, stderr, err := h.runContext(ctx, "watch")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if n := strings.Count(stderr, "the live settings differ:\n  "+leftover+"\n"); n != 1 || notified() != 1 {
+			t.Errorf("logged %d times and notified %d times, want once:\n%s", n, notified(), stderr)
+		}
+	})
 }
