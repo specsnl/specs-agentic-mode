@@ -27,8 +27,6 @@ const checkSlack = 30 * time.Second
 
 // Snapshot is what a check works from.
 type Snapshot struct {
-	Config config.Config
-
 	// Active is the active profile; nil before install.
 	Active *state.Active
 
@@ -42,9 +40,12 @@ type Snapshot struct {
 
 // Env is everything the watcher does to the Mac.
 type Env interface {
-	// Load reads the config, the active profile, the live state and the
-	// differences.
-	Load(ctx context.Context) (Snapshot, error)
+	// LoadConfig reads the config.
+	LoadConfig() (config.Config, error)
+
+	// Load reads the active profile, the live state and the differences from
+	// what cfg asks.
+	Load(ctx context.Context, cfg config.Config) (Snapshot, error)
 
 	// LoadPowerCut reads the power cut an earlier watcher saved; nil without
 	// one.
@@ -63,9 +64,9 @@ type Env interface {
 	// Idle returns the time since the last keyboard, mouse or trackpad input.
 	Idle(ctx context.Context) (time.Duration, error)
 
-	// Switch applies a profile, as `sam use --force` does, and returns the
-	// settings the Mac now has. back is the switch to undo later, or nil.
-	Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error)
+	// Switch applies a profile of cfg, as `sam use --force` does, and returns
+	// the settings the Mac now has. back is the switch to undo later, or nil.
+	Switch(ctx context.Context, cfg config.Config, name string, back *state.SwitchBack) (mac.Settings, error)
 
 	// Helper runs the root helper.
 	Helper(ctx context.Context, args ...string) error
@@ -81,6 +82,15 @@ type Watcher struct {
 
 	// Log takes a line per thing the watcher does.
 	Log io.Writer
+
+	// cfg is the last valid config; without profiles before there was one.
+	// cfgErr is why the config can't be used now; empty when it can.
+	cfg    config.Config
+	cfgErr string
+
+	// gone is the active profile the config no longer had at the last check;
+	// empty when it had it.
+	gone string
 
 	// lastSource is the power source the last check acted on.
 	lastSource mac.Source
@@ -156,13 +166,15 @@ func (s *streak) add(now time.Time, gap time.Duration) int {
 
 // Check looks at the Mac once and does what the active profile asks.
 func (w *Watcher) Check(ctx context.Context) error {
-	snap, err := w.Env.Load(ctx)
+	w.readConfig(ctx)
+
+	snap, err := w.Env.Load(ctx, w.cfg)
 	if err != nil {
 		return err
 	}
 
 	w.noteUse(snap.Live.Lid)
-	w.interval = snap.Config.Watch.Interval()
+	w.interval = w.cfg.Watch.Interval()
 
 	if dir := snap.NotInstalledIn; dir != w.notInstalledIn {
 		w.notInstalledIn = dir
@@ -200,7 +212,9 @@ func (w *Watcher) Check(ctx context.Context) error {
 	live := snap.Live
 	onBattery := live.Supply.OnBattery()
 
-	p, ok := snap.Config.Profiles[snap.Active.Profile]
+	p, ok := w.cfg.Profiles[snap.Active.Profile]
+	w.noteGone(ctx, snap.Active.Profile, ok)
+
 	if !ok {
 		if w.cut != nil && !onBattery {
 			return w.powerBackWithoutProfile(ctx, snap.Active, live)
@@ -254,7 +268,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	if back := snap.Active.SwitchBack; back != nil {
-		if w.reasonGone(snap.Config, back, onBattery, adapters) {
+		if w.reasonGone(back, onBattery, adapters) {
 			why := "back on power"
 			if back.Reason == state.ReasonAway {
 				why = "back on power with its adapter"
@@ -281,7 +295,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
-		if w.awayStreak.add(w.Now(), snap.Config.Watch.Interval()) >= snap.Config.Watch.AwayChecks {
+		if w.awayStreak.add(w.Now(), w.cfg.Watch.Interval()) >= w.cfg.Watch.AwayChecks {
 			back := switchBack(a.SwitchBack, snap.Active.Profile, state.ReasonAway)
 
 			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live, back)
@@ -322,10 +336,60 @@ func (w *Watcher) Interval() time.Duration {
 	return w.interval
 }
 
+// readConfig reads the config, and keeps the last valid one when that fails. It
+// tells the user once per error.
+func (w *Watcher) readConfig(ctx context.Context) {
+	cfg, err := w.Env.LoadConfig()
+	if err == nil {
+		if w.cfgErr != "" {
+			w.logf("the config is valid again")
+		}
+
+		w.cfg, w.cfgErr = cfg, ""
+
+		return
+	}
+
+	if err.Error() == w.cfgErr {
+		return
+	}
+
+	w.cfgErr = err.Error()
+
+	if w.cfg.Profiles == nil {
+		w.logf("no automatic switches until the config is fixed: %v", err)
+		w.notify(ctx, "The config can't be used, so nothing switches automatically: see sam status.")
+
+		return
+	}
+
+	w.logf("going on with the last valid config: %v", err)
+	w.notify(ctx, "The config can't be used, so sam goes on with the last valid one: see sam status.")
+}
+
+// noteGone tells the user once when the config no longer has the active
+// profile. An invalid config says nothing about that.
+func (w *Watcher) noteGone(ctx context.Context, name string, there bool) {
+	if there {
+		w.gone = ""
+
+		return
+	}
+
+	if w.cfgErr != "" || w.gone == name {
+		return
+	}
+
+	w.gone = name
+
+	w.logf("the config has no %s any more: no automatic switches until another profile is active", name)
+	w.notify(ctx, fmt.Sprintf("The config has no %s any more, so nothing switches automatically: see sam status.", name))
+}
+
 // reasonGone reports whether the reason for an automatic switch is gone: the
 // Mac is on power, and after away it has its adapter again, at
 // watch.away_checks checks in a row, watch.interval_seconds apart.
-func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBattery bool, adapters []string) bool {
+func (w *Watcher) reasonGone(back *state.SwitchBack, onBattery bool, adapters []string) bool {
 	if onBattery {
 		w.backStreak = streak{}
 
@@ -336,14 +400,14 @@ func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBatter
 		return true
 	}
 
-	from, ok := cfg.Profiles[back.To]
+	from, ok := w.cfg.Profiles[back.To]
 	if !ok || from.Away == nil || !slices.Contains(adapters, from.Away.AdapterMAC) {
 		w.backStreak = streak{}
 
 		return false
 	}
 
-	return w.backStreak.add(w.Now(), cfg.Watch.Interval()) >= cfg.Watch.AwayChecks
+	return w.backStreak.add(w.Now(), w.cfg.Watch.Interval()) >= w.cfg.Watch.AwayChecks
 }
 
 // joined returns the first of networks whose router wasn't there at the last
@@ -436,7 +500,7 @@ func (w *Watcher) sleepNow(ctx context.Context) error {
 func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State, back *state.SwitchBack) error {
 	w.logf("switching to %s: %s", name, why)
 
-	settings, err := w.Env.Switch(ctx, name, back)
+	settings, err := w.Env.Switch(ctx, w.cfg, name, back)
 	if err != nil {
 		return err
 	}
@@ -603,10 +667,10 @@ func (w *Watcher) powerBack(ctx context.Context, active *state.Active) error {
 }
 
 // powerBackWithoutProfile ends a power cut on power when the config no longer
-// has its profile. That can't be applied again, so lid-closed sleep goes back
-// to what the profile set when it was applied.
+// has its profile, or no config was valid yet. That can't be applied again, so
+// lid-closed sleep goes back to what the profile set when it was applied.
 func (w *Watcher) powerBackWithoutProfile(ctx context.Context, active *state.Active, live mac.State) error {
-	w.logf("the power is back, and the config has no %s any more", active.Profile)
+	w.logf("the power is back, without a config for %s", active.Profile)
 
 	awake := profile.Expect(mac.Settings{}, active.Applied, live.Supply.Source).Settings.DisableSleep
 
@@ -628,7 +692,7 @@ func (w *Watcher) endCut(ctx context.Context, active *state.Active) error {
 	if w.cut.Slept {
 		w.logf("applying %s again", active.Profile)
 
-		if _, err := w.Env.Switch(ctx, active.Profile, active.SwitchBack); err != nil {
+		if _, err := w.Env.Switch(ctx, w.cfg, active.Profile, active.SwitchBack); err != nil {
 			return err
 		}
 	}

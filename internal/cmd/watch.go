@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -151,13 +152,15 @@ type watchEnv struct {
 	cmd *cobra.Command
 }
 
-func (e watchEnv) Load(ctx context.Context) (watch.Snapshot, error) {
-	w, err := e.d.load(ctx, e.cmd)
+func (e watchEnv) LoadConfig() (config.Config, error) { return config.Load(e.d.env) }
+
+func (e watchEnv) Load(ctx context.Context, cfg config.Config) (watch.Snapshot, error) {
+	w, err := e.d.loadWith(ctx, e.cmd, cfg)
 	if err != nil {
 		return watch.Snapshot{}, err
 	}
 
-	snap := watch.Snapshot{Config: w.cfg, Live: w.live, Diffs: w.diffs}
+	snap := watch.Snapshot{Live: w.live, Diffs: w.diffs}
 	if w.installed() {
 		snap.Active = w.active
 	} else {
@@ -202,8 +205,10 @@ func (e watchEnv) Gateways(ctx context.Context) ([]string, error) {
 	return mac.GatewayMACs(gateways), err
 }
 
-func (e watchEnv) Switch(ctx context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
-	w, err := e.d.load(ctx, e.cmd)
+func (e watchEnv) Switch(
+	ctx context.Context, cfg config.Config, name string, back *state.SwitchBack,
+) (mac.Settings, error) {
+	w, err := e.d.loadWith(ctx, e.cmd, cfg)
 	if err != nil {
 		return mac.Settings{}, err
 	}

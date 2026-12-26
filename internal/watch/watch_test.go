@@ -25,7 +25,11 @@ const adapter = "aa:bb:cc:dd:ee:ff"
 type env struct {
 	t *testing.T
 
-	cfg      config.Config
+	cfg config.Config
+
+	// cfgErr fails reading the config, and liveErr reading the Mac.
+	cfgErr, liveErr error
+
 	base     mac.Settings
 	active   string
 	applied  *config.Profile
@@ -88,8 +92,20 @@ func (e *env) apply(name string) mac.Settings {
 	return e.live.Settings
 }
 
-func (e *env) Load(context.Context) (watch.Snapshot, error) {
-	p, applied := e.cfg.Profiles[e.active], e.applied
+func (e *env) LoadConfig() (config.Config, error) {
+	if e.cfgErr != nil {
+		return config.Config{}, e.cfgErr
+	}
+
+	return e.cfg, nil
+}
+
+func (e *env) Load(_ context.Context, cfg config.Config) (watch.Snapshot, error) {
+	if e.liveErr != nil {
+		return watch.Snapshot{}, e.liveErr
+	}
+
+	p, applied := cfg.Profiles[e.active], e.applied
 	if p != nil {
 		applied = p
 	}
@@ -97,7 +113,7 @@ func (e *env) Load(context.Context) (watch.Snapshot, error) {
 	a := &state.Active{Profile: e.active, Hash: applied.Hash(), Applied: applied.Settings(), SwitchBack: e.back}
 
 	return watch.Snapshot{
-		Config: e.cfg, Active: a, Live: e.live,
+		Active: a, Live: e.live,
 		Diffs: profile.Compare(e.live, e.base, a, p),
 	}, nil
 }
@@ -137,13 +153,17 @@ func (e *env) Idle(context.Context) (time.Duration, error) {
 
 func (e *env) Gateways(context.Context) ([]string, error) { return e.gateways, nil }
 
-func (e *env) Switch(_ context.Context, name string, back *state.SwitchBack) (mac.Settings, error) {
+func (e *env) Switch(_ context.Context, cfg config.Config, name string, back *state.SwitchBack) (mac.Settings, error) {
 	call := "switch " + name
 	if back != nil {
 		call += fmt.Sprintf(", back to %s after %s", back.To, back.Reason)
 	}
 
 	if err := e.call(call); err != nil {
+		return mac.Settings{}, err
+	}
+
+	if _, err := cfg.Profile(name); err != nil {
 		return mac.Settings{}, err
 	}
 
@@ -1064,7 +1084,7 @@ func TestPowerCut_ProfileGone(t *testing.T) {
 
 	w := restarted(e, c)
 
-	check(t, w, e)
+	check(t, w, e, "notify "+serverGone)
 
 	e.live.Supply.Source = mac.Power
 
@@ -1681,9 +1701,186 @@ func TestDifferences(t *testing.T) {
 	check(t, w, e)
 }
 
+const (
+	lastValid  = "The config can't be used, so sam goes on with the last valid one: see sam status."
+	noneValid  = "The config can't be used, so nothing switches automatically: see sam status."
+	serverGone = "The config has no server any more, so nothing switches automatically: see sam status."
+)
+
+// logged fails when line isn't in the log n times.
+func logged(t *testing.T, log *bytes.Buffer, line string, n int) {
+	t.Helper()
+
+	if got := strings.Count(log.String(), line); got != n {
+		t.Errorf("the log has %q %d times, want %d:\n%s", line, got, n, log)
+	}
+}
+
+// An invalid config notifies once per error, and the automatic switches go on
+// with the last valid one.
+func TestInvalidConfig(t *testing.T) {
+	e := newEnv(t, "watch: { interval_seconds: 10 }\n", "hybrid")
+	w, _, log := newWatcher(e)
+
+	check(t, w, e)
+
+	e.cfgErr = errors.New("line 3: field low_batery not found")
+
+	check(t, w, e, "notify "+lastValid)
+	check(t, w, e)
+
+	if got := w.Interval(); got != 10*time.Second {
+		t.Errorf("Interval = %v, want the last valid config's 10s", got)
+	}
+
+	e.cfgErr = errors.New("line 4: field sssh not found")
+
+	check(t, w, e, "notify "+lastValid)
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(19)
+
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"switch laptop",
+		"notify Switched to laptop: the battery is below 20%.",
+	)
+
+	logged(t, log, "low_batery", 1)
+	logged(t, log, "sssh", 1)
+}
+
+// The config counts again from the check after the fix, and an error that comes
+// back notifies again.
+func TestInvalidConfig_Fixed(t *testing.T) {
+	e := newEnv(t, "", "laptop")
+	w, _, log := newWatcher(e)
+
+	check(t, w, e)
+
+	e.cfgErr = errors.New("line 3: field sssh not found")
+	e.cfg.Watch.IntervalSeconds = 60
+
+	check(t, w, e, "notify "+lastValid)
+
+	broken := e.cfgErr
+	e.cfgErr = nil
+
+	check(t, w, e)
+	logged(t, log, "the config is valid again", 1)
+
+	if got := w.Interval(); got != time.Minute {
+		t.Errorf("Interval after the fix = %v, want 1m", got)
+	}
+
+	e.cfgErr = broken
+
+	check(t, w, e, "notify "+lastValid)
+}
+
+// A watcher that starts with an invalid config has no last valid one: it says
+// so, does nothing, and works from the check after the fix.
+func TestInvalidConfig_AtTheStart(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	e.applied = e.cfg.Profiles["hybrid"]
+	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonLowBattery}
+	e.cfgErr = errors.New("line 3: field sssh not found")
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(19)
+	w, _, log := newWatcher(e)
+
+	check(t, w, e, "notify "+noneValid)
+	check(t, w, e)
+	logged(t, log, "sssh", 1)
+
+	if got := w.Interval(); got != 30*time.Second {
+		t.Errorf("Interval = %v, want the default 30s", got)
+	}
+
+	e.cfgErr = nil
+
+	check(t, w, e,
+		"helper pmset -a disablesleep 0",
+		"switch laptop",
+		"notify Switched to laptop: the battery is below 20%.",
+	)
+}
+
+// A power cut an earlier watcher left still ends when the power is back.
+func TestInvalidConfig_AtTheStartOfAPowerCut(t *testing.T) {
+	e, _, c := asleep(t, serverWithPowerCut)
+	e.applied = e.cfg.Profiles["server"]
+	e.cfgErr = errors.New("line 3: field sssh not found")
+
+	w := restarted(e, c)
+
+	check(t, w, e, "notify "+noneValid)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e, "helper pmset -a disablesleep 1", "helper wake-cancel")
+
+	e.cfgErr = nil
+
+	check(t, w, e)
+}
+
+// A Mac that can't be read fails every check, whatever the config.
+func TestLiveStateUnreadable(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	e.liveErr = errors.New("pmset failed")
+
+	checkFails(t, w, e)
+	checkFails(t, w, e)
+
+	e.cfgErr = errors.New("line 3: field sssh not found")
+
+	checkFails(t, w, e, "notify "+lastValid)
+	checkFails(t, w, e)
+}
+
+// An active profile that is gone from the config notifies once, and again when
+// it goes after it was back.
+func TestProfileGone(t *testing.T) {
+	e := newEnv(t, "", "server")
+	server := e.cfg.Profiles["server"]
+	e.applied = server
+	w, _, log := newWatcher(e)
+
+	check(t, w, e)
+
+	delete(e.cfg.Profiles, "server")
+
+	check(t, w, e, "notify "+serverGone)
+	check(t, w, e)
+
+	// An error in between says nothing about the profile.
+	e.cfgErr = errors.New("line 3: field sssh not found")
+
+	check(t, w, e, "notify "+lastValid)
+
+	e.cfgErr = nil
+
+	check(t, w, e)
+	logged(t, log, "the config has no server any more", 1)
+
+	e.cfg.Profiles["server"] = server
+
+	check(t, w, e)
+
+	delete(e.cfg.Profiles, "server")
+
+	check(t, w, e, "notify "+serverGone)
+}
+
 type notInstalled struct{ env }
 
-func (notInstalled) Load(context.Context) (watch.Snapshot, error) { return watch.Snapshot{}, nil }
+func (notInstalled) Load(context.Context, config.Config) (watch.Snapshot, error) {
+	return watch.Snapshot{}, nil
+}
 
 func TestNotInstalled(t *testing.T) {
 	e := &notInstalled{env{t: t}}
