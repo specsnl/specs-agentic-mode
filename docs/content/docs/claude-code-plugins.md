@@ -53,8 +53,16 @@ A plugin you turn back on (or off) yourself while a profile is active, with `/pl
 - A switch to a profile that leaves the plugin alone keeps your value.
 
 So the plugins never stop a switch. When `settings.json` or `installed_plugins.json` isn't valid JSON, the switch
-still happens but leaves the plugins as they are, and every command warns about the file until it's fixed. Then run
-`sam use` with the active profile again to set the plugins. `sam uninstall` puts your values back without
+still happens but leaves the plugins as they are, and every command warns about the file until it's fixed. After
+that, a plugin that isn't as the active profile sets it shows as a `claude-plugins` difference. So does one that the
+profile leaves alone, but that an earlier profile turned off or on and you didn't change since:
+
+```text
+warning: claude-plugins is crit@my-market off, differs from profile laptop (crit@my-market on): `sam use laptop` restores it, or change the config
+```
+
+Run `sam use` with the active profile again to set the plugins and put the others back. The watcher shows a
+notification for it, as for other differences. `sam uninstall` puts your values back without
 `installed_plugins.json`.
 
 ## With chezmoi
