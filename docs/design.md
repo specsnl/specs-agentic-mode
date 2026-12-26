@@ -189,6 +189,13 @@ runs `status --json` there through Herdr's `exec`, apart from the local read, so
 this Mac's profile. It never switches another machine: `use` recognises SSH by `SSH_CONNECTION`, which a program that
 Herdr's core starts there may not have, so the check that keeps a switch from cutting off the connection may not work.
 
+`herdr/mod.sh`, behind the `mod:*` tasks, copies `main.js` and `mod.json` into Herdr's folder. It doesn't link them,
+since the mod rewrites its own `mod.json`; for the same reason the palette doesn't count when it compares an installed
+`mod.json` with the checkout's. It checks the checkout's version before it writes anything, and saves each file in one
+step, since Herdr reloads a mod on every save. Herdr docks a mod only the first time it sees the folder, and after that
+the layout decides. The script doesn't edit layouts, which are the user's: it says which ones have the mod's block, and
+how to add or delete it.
+
 ## The alias
 
 The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both
@@ -247,7 +254,8 @@ specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 ├── herdr/
 │   ├── agentic-mode/    # the Herdr mod
-│   └── test/            # its tests, with stubs for Herdr's modules
+│   ├── mod.sh           # installs, updates, refreshes and removes it, for the mod:* tasks
+│   └── test/            # the tests of both, with stubs for Herdr
 └── internal/
     ├── cmd/         # one file per Cobra command
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles

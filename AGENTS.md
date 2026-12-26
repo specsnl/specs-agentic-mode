@@ -13,7 +13,9 @@ mirror [`specsnl/labelsync`](https://github.com/specsnl/labelsync) and
 **Every command runs through [Task](https://taskfile.dev).** Never invoke `docker compose`, `go`, or `npx`
 directly — the Taskfile wraps Docker Compose services that pin the Go, golangci-lint, goreleaser and Node
 versions, and set the shared build caches. Running the underlying tool directly uses whatever happens to be
-installed locally, which is not what CI runs.
+installed locally, which is not what CI runs. The exception is `mod:install`, `mod:update`, `mod:refresh` and
+`mod:remove`: they run on the host, since `herdr-app` and Herdr's folder are only there, so `herdr/mod.sh` keeps to
+plain `sh` and the tools of macOS.
 
 The `volume-init` service creates the cache directories in the shared volume and hands them to the host user.
 Task runs it before any other service, with `docker compose run --rm` and at most once per invocation, so a run
@@ -33,6 +35,10 @@ Run `task --list` for the full set. The ones used most:
 | `task test`            | `go test -race ./...`                                                                         |
 | `task test:update`     | Rewrite the `testdata/*.golden` files from what the tests produce now; read the diff          |
 | `task mod:test`        | The Herdr mod's tests, `herdr/test/`, with Node's own test runner                             |
+| `task mod:install`     | Check the Herdr mod, copy it into Herdr on this Mac, and check the copy                       |
+| `task mod:update`      | Replace the files of the installed mod that differ from this checkout                         |
+| `task mod:refresh`     | Make Herdr reload the installed mod, without changing it                                      |
+| `task mod:remove`      | Remove the mod's folder from Herdr, and say what is left                                      |
 | `task md:check`        | markdownlint over every Markdown file                                                         |
 | `task md:fix`          | Align Markdown tables, then apply autofixable rules                                           |
 | `task build`           | Build `./specs-agentic-mode` for this machine                                                 |
@@ -118,7 +124,9 @@ Rulesets.
 - **The Herdr mod is tested outside Herdr**, in `herdr/test/`, so nothing of it is copied into Herdr with the mod. The
   tests load `main.js` with stubs for the `herdr`, `gpui-kit` and `gpui-base` modules, and `FakeHerdr` in `fake.mjs`
   answers the programs it runs and can hold one, to test what happens meanwhile. A function the mod newly imports from
-  `herdr` needs a stub in `stubs/herdr.mjs`. The mod and its tests have no dependencies.
+  `herdr` needs a stub in `stubs/herdr.mjs`. The mod and its tests have no dependencies. The tests of `herdr/mod.sh`
+  run it on temporary folders with a stub for `herdr-app`. To try the `mod:*` tasks by hand without touching your own
+  Herdr, set `HERDR_APP_HOME` to a temporary folder.
 - **Root goes through the helper only.** `internal/helper/helper.sh` is the whole of what sam can do as root; it
   checks its arguments itself and runs with `sudo -n`. Raise its `HELPER_VERSION` whenever it changes, so `status`
   can tell an installed one is older. Its tests run it with stubs for `pmset`, `systemsetup` and `launchctl`. The
@@ -150,7 +158,8 @@ specs-agentic-mode/
 ├── main.go          # cmd.ExecuteContext() with Ctrl-C, the single error print, os.Exit
 ├── herdr/
 │   ├── agentic-mode/    # the Herdr mod: main.js and mod.json; `herdr-app check herdr/agentic-mode`
-│   └── test/            # its tests, and the stand-in for Herdr they run it in
+│   ├── mod.sh           # what the mod:* tasks run on the host: install, update, refresh, remove
+│   └── test/            # the tests of both, and the stand-in for Herdr the mod runs in
 └── internal/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
