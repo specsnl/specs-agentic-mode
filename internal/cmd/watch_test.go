@@ -2,10 +2,14 @@ package cmd
 
 import (
 	"context"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
@@ -63,6 +67,95 @@ func TestWatch(t *testing.T) {
 	if !strings.Contains(stderr, "watching") || !strings.Contains(stderr, "on battery: disablesleep off") {
 		t.Errorf("stderr = %s", stderr)
 	}
+}
+
+// Unplugging a dock and plugging it back in: the lines of each power event
+// cause one check, and the two don't add up to a Mac taken along. Leaving does.
+func TestWatch_QuickReplug(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.writeConfig("profiles:\n  server:\n    away: { adapter_mac: \"02:00:00:00:00:99\" }\n    power_cut: null\n")
+		h.installed("server")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var checks atomic.Int32
+
+		handle := h.runner.Handle
+		h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+			if c.Command.Name == mac.Ifconfig {
+				checks.Add(1)
+			}
+
+			return handle(c)
+		}
+
+		active := func() string {
+			a, _, err := h.store().LoadActive()
+			if err != nil {
+				t.Error(err)
+			}
+
+			return a.Profile
+		}
+
+		event := func(line func(string), source mac.Source) {
+			h.mac.Set(func(st *mac.State) { st.Supply.Source = source })
+
+			before := checks.Load()
+
+			for _, l := range []string{
+				"2026-12-25 12:39:46 +0100 IOPSNotificationCreateRunLoopSource",
+				"Now drawing from '" + string(source) + "'",
+				" -InternalBattery-0 (id=1)\t80%; present: true",
+			} {
+				line(l)
+				time.Sleep(200 * time.Millisecond)
+			}
+
+			time.Sleep(2 * time.Second)
+
+			if n := checks.Load() - before; n != 1 {
+				t.Errorf("the event to %s caused %d checks, want 1", source, n)
+			}
+		}
+
+		h.stream = func(ctx context.Context, _ infra.Command, line func(string)) error {
+			time.Sleep(5 * time.Second)
+
+			event(line, mac.Battery)
+			event(line, mac.Battery)
+			event(line, mac.Power)
+
+			if got := active(); got != "server" {
+				t.Errorf("a quick replug switched to %s", got)
+			}
+
+			event(line, mac.Battery)
+			time.Sleep(time.Minute)
+
+			if got := active(); got != "laptop" {
+				t.Errorf("a minute after leaving, active = %s, want laptop", got)
+			}
+
+			cancel()
+
+			return ctx.Err()
+		}
+
+		d := h.deps()
+		d.now = time.Now
+
+		root := newRootCmd(d)
+		root.SetOut(io.Discard)
+		root.SetErr(io.Discard)
+		root.SetArgs([]string{"watch"})
+
+		if err := root.ExecuteContext(ctx); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+	})
 }
 
 func TestWatchEnv_Notify(t *testing.T) {
