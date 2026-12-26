@@ -19,6 +19,10 @@ A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. 
 `~/Library/Logs/specs-agentic-mode/watch.log`. The log stays below 1 MB: the watcher drops the oldest lines, and
 `sam uninstall` removes the directory.
 
+Only one watcher acts at a time. When you start `sam watch` yourself while the one from `sam install` runs, it says
+which process is the watcher and waits. It takes over when that one stops, and Ctrl-C stops it. This goes per user: it
+doesn't stop the watcher of another user on the same Mac.
+
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
 restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often.
 

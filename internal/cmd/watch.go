@@ -54,6 +54,9 @@ profile:
 After a switch it shows a notification, and sleeps the Mac when the lid is
 closed and the new profile lets it sleep with the lid closed.
 
+Only one watcher acts. Another one, started by hand for instance, says which
+process that is, and waits until it stops to take over.
+
 Once an upgrade replaced its binary it exits between two checks, and launchd
 starts the new version.`,
 		Args: cobra.NoArgs,
@@ -66,25 +69,21 @@ starts the new version.`,
 			binary := launchd.RunningBinary(launchd.Executable(exe))
 
 			ctx := cmd.Context()
-			env := &watchEnv{d: d, cmd: cmd}
-			w := &watch.Watcher{Env: env, Now: d.clock, Log: cmd.ErrOrStderr()}
-
 			events := make(chan struct{}, 1)
 
-			go d.powerEvents(ctx, cmd, events)
-
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s watching, version %s\n", d.clock().Format(time.DateTime), Version)
+			t := d.newTurn(cmd, binary, func() { go d.powerEvents(ctx, cmd, events) })
+			defer t.end()
 
 			for {
-				d.trimLog()
+				err := t.check(ctx)
+				replaced := errors.Is(err, errReplaced)
 
-				if err := d.check(ctx, w, env); err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", d.clock().Format(time.DateTime), err)
+				if err != nil && !replaced {
+					t.logf("%v", err)
 				}
 
-				if binary.Replaced() {
-					fmt.Fprintf(cmd.ErrOrStderr(), "%s sam was replaced: exiting, launchd starts the new version\n",
-						d.clock().Format(time.DateTime))
+				if replaced || binary.Replaced() {
+					t.logf("sam was replaced: exiting, launchd starts the new version")
 
 					return nil
 				}
@@ -94,32 +93,11 @@ starts the new version.`,
 				case <-ctx.Done():
 					return nil
 				case <-events:
-				case <-time.After(w.Interval()):
+				case <-time.After(t.w.Interval()):
 				}
 			}
 		},
 	}
-}
-
-// check runs one check with the state locked, so a switch by hand comes before
-// or after it, never halfway.
-func (d deps) check(ctx context.Context, w *watch.Watcher, env *watchEnv) error {
-	unlock, err := d.lockState(ctx)
-	env.unlocked = errors.Is(err, state.ErrNotInstalled)
-
-	switch {
-	case err == nil:
-		defer unlock()
-	case ctx.Err() != nil:
-		return nil
-	case !env.unlocked:
-		return err
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-
-	return w.Check(ctx)
 }
 
 // trimLog keeps the agent's log below its limit. A failure only goes to the
@@ -174,8 +152,8 @@ type watchEnv struct {
 	d   deps
 	cmd *cobra.Command
 
-	// unlocked is set while there was no state directory to lock. An install
-	// that has made one since isn't finished, so there's still nothing to do.
+	// unlocked is set for a check without a state directory to lock. An install
+	// may have made one since, but this isn't the watcher that acts there.
 	unlocked bool
 }
 

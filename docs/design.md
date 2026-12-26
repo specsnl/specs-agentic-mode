@@ -273,6 +273,25 @@ new version. It only does so between checks, never during a switch, and when two
 file, so a build that is still being written doesn't count. While an upgrade has the link removed it keeps running:
 launchd would find nothing to start.
 
+### One watcher acts
+
+launchd runs one watcher, but nothing stops a `sam watch` by hand, or in another launchd agent. Two would each count
+their own `away_checks`, notify twice, and cancel each other's wake-ups. So the watcher that acts holds a second lock,
+`watcher.lock` in the state directory, for as long as it runs. It's the same kind of lock as the one for a switch, which
+it takes on top of it for each check. The file has its process ID and version as JSON, which count only while that
+process runs: after a crash the text stays, without the lock.
+
+Another watcher waits and looks every second whether the lock is free. It doesn't exit: launchd would start it again and
+again. While it waits it reads and changes nothing, not even the log's size, and logs once which process it waits for.
+Like the one that acts, it exits when its binary was replaced, so launchd's own watcher never waits on as the old
+version. When it takes over it starts fresh, with the power cut from the state directory.
+
+A watcher that launchd didn't start lives through `sam uninstall`, with a lock on a file that is gone. At every check,
+under the lock for a switch, it compares that file with the one in the state directory. When they differ it gives up its
+lock and starts over: it does nothing without an installation, and waits when a new install has a watcher.
+
+The lock is per user, as the state directory is. It doesn't stop the watcher of another user on the same Mac.
+
 ## The Herdr mod
 
 `herdr/agentic-mode/` is a Herdr mod: a bar with the active profile and its warnings, a menu, and a palette entry per
@@ -337,6 +356,7 @@ a preflight instead.
 | A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper  |
 | One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`     |
 | A kernel lock on a file, not a file that is the lock        | A process that was killed never leaves one behind that blocks the next                  |
+| A second watcher waits, and doesn't exit                    | launchd would start one that exits again and again                                      |
 | The watcher exits when its binary was replaced              | An upgrade takes effect without the user knowing about the launchd agent                |
 | The watcher goes on with the last valid config              | A typo must not stop `low_battery` or `power_cut`                                       |
 | Sign and notarize, not strip the quarantine in the cask     | Only a notarized binary passes Gatekeeper, and stripping the quarantine skips its check |
@@ -373,7 +393,7 @@ specs-agentic-mode/
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
-    ├── state/       # the state directory: the base, the active profile, the power cut, the lock
+    ├── state/       # the state directory: the base, the active profile, the power cut, the locks
     ├── helper/      # the embedded root helper and the sudoers rule
     ├── launchd/     # the watcher's launchd agent and its log
     ├── claude/      # the Claude Code plugins in Claude Code's settings

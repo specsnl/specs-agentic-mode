@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,9 +11,14 @@ import (
 	"time"
 )
 
-// LockFile is locked while a sam reads the state, changes the Mac and saves the
-// state.
-const LockFile = "switch.lock"
+const (
+	// LockFile is locked while a sam reads the state, changes the Mac and saves
+	// the state.
+	LockFile = "switch.lock"
+
+	// WatcherFile is locked by the watcher that acts, for as long as it runs.
+	WatcherFile = "watcher.lock"
+)
 
 // lockPoll is the wait between two tries for a lock.
 const lockPoll = 100 * time.Millisecond
@@ -91,6 +97,42 @@ func (l *Lock) Current() bool {
 	now, err := os.Stat(l.path)
 
 	return err == nil && os.SameFile(locked, now)
+}
+
+// Owner is the process that has a lock, as it wrote it in the file.
+type Owner struct {
+	PID     int    `json:"pid"`
+	Version string `json:"version"`
+}
+
+// SetOwner writes who has the lock in the locked file, for LoadOwner.
+func (l *Lock) SetOwner(o Owner) error {
+	data, err := json.Marshal(o)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", l.path, err)
+	}
+
+	// In place: a rename would put a file there that nobody has locked.
+	if err := l.f.Truncate(0); err != nil {
+		return fmt.Errorf("write %s: %w", l.path, err)
+	}
+
+	if _, err := l.f.WriteAt(append(data, '\n'), 0); err != nil {
+		return fmt.Errorf("write %s: %w", l.path, err)
+	}
+
+	return nil
+}
+
+// LoadOwner reads who wrote the lock file name last: the process that has the
+// lock, or the one that had it last. It's zero when the file doesn't say.
+func (s Store) LoadOwner(name string) Owner {
+	var o Owner
+	if err := s.read(name, &o); err != nil {
+		return Owner{}
+	}
+
+	return o
 }
 
 // Unlock releases the lock.
