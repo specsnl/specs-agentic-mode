@@ -33,6 +33,12 @@ A setting the active profile does set comes from the config: change it there.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{annotationNoCheck: "it reports the differences itself"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			unlock, err := d.lockState(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer unlock()
+
 			w, err := d.load(cmd.Context(), cmd)
 			if err != nil {
 				return err

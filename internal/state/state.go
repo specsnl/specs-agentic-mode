@@ -180,9 +180,31 @@ func (s Store) SavePowerCut(c *PowerCut) error {
 	return nil
 }
 
-// Remove deletes the state directory.
+// Create makes the state directory, for install.
+func (s Store) Create() error {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return fmt.Errorf("create the state directory: %w", err)
+	}
+
+	return nil
+}
+
+// Remove deletes the state directory. It goes in one step, by a rename: a
+// process that waits for a lock in it never finds it half removed, with room for
+// a new lock file.
 func (s Store) Remove() error {
-	if err := os.RemoveAll(s.Dir); err != nil {
+	old := s.Dir + ".removed"
+
+	// One that couldn't be deleted the last time.
+	if err := os.RemoveAll(old); err != nil {
+		return fmt.Errorf("remove the state: %w", err)
+	}
+
+	if err := os.Rename(s.Dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the state: %w", err)
+	}
+
+	if err := os.RemoveAll(old); err != nil {
 		return fmt.Errorf("remove the state: %w", err)
 	}
 

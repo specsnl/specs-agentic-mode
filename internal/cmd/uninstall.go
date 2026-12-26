@@ -17,6 +17,7 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
 	"github.com/specsnl/specs-agentic-mode/internal/profile"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 	"github.com/specsnl/specs-agentic-mode/internal/xdg"
 )
 
@@ -51,6 +52,15 @@ you can run uninstall again.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			force, _ := cmd.Flags().GetBool(flagForce)
+
+			unlock, err := d.lockState(cmd.Context())
+
+			switch {
+			case err == nil:
+				defer unlock()
+			case !errors.Is(err, state.ErrNotInstalled):
+				return err
+			}
 
 			w, err := d.load(cmd.Context(), cmd)
 			if err != nil {
@@ -126,7 +136,8 @@ func (d deps) uninstall(cmd *cobra.Command, installed int) error {
 		return err
 	}
 
-	// Read again: the watcher can have switched until it stopped.
+	// Read again: a watcher from before 0.2 takes no lock, and can have switched
+	// until it stopped.
 	w, err := d.load(cmd.Context(), cmd)
 	if err != nil {
 		return err

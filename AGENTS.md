@@ -130,6 +130,9 @@ Rulesets.
   themselves take no path to write to, since that would let a caller choose where root writes.
 - **Every command checks the live settings first** (`check.go`) and prints the differences to stderr. A command
   that reports them itself, or touches nothing, sets the `annotationNoCheck` annotation.
+- **What changes the state holds the lock.** A command calls `d.lockState` before `d.load`, once, and the watcher holds
+  it for a whole check. Helpers such as `switchTo` run inside it and never take it: a second lock would wait for the
+  first.
 - **Parsers are tested on captured real output** in `internal/mac/testdata`, with placeholder values only: no
   serials, UUIDs, MAC addresses, host or user names.
 - **The config file is `specs-agentic-mode.yml` (or `.yaml`)**, read by `internal/config` from
@@ -166,7 +169,7 @@ specs-agentic-mode/
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
-    ├── state/       # the state directory: the base, the active profile and the power cut
+    ├── state/       # the state directory: the base, the active profile, the power cut and the lock
     ├── claude/      # the Claude Code plugins per profile, in Claude Code's settings
     ├── watch/       # the watcher's logic, behind an Env the tests fake
     ├── infra/       # the Runner every program runs through

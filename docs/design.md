@@ -83,6 +83,31 @@ state through the helper, turns SSH on or off, and sets the Claude Code plugins.
 - over SSH (`SSH_CONNECTION` set), when the target profile turns SSH off, or would let the Mac sleep in its current
   state: the lid is closed and the profile allows lid-closed sleep, or idle sleep is on.
 
+## One switch at a time
+
+A switch reads the state and the Mac, changes the Mac, and saves the state. Two at once could leave the settings of one
+profile with the other as the active one. So `use`, `base save`, `install`, `uninstall` and every check of the watcher
+hold a lock on `switch.lock` in the state directory, from before they read the state until they saved it. Commands that
+only read, such as `status`, take none.
+
+- **It's a kernel lock (`flock`) on the file**, so it goes when the process does, however that ends. The file stays, and
+  says nothing by itself. The programs sam starts don't inherit it.
+- **The watcher holds it for a whole check**, not only around a switch: a check decides on what it read at its start.
+  Checks take about a second. The longest, a switch that turns SSH on or off, takes up to about 15.
+- **Waiting stops after 30 seconds with an error, and at once on Ctrl-C or SIGTERM.** The watcher logs the error and
+  checks again at the next interval. It gives a check a minute, so a program that hangs, such as `osascript`, can't keep
+  the lock.
+- **`install` holds it while `sudo` asks for the password**, so the watcher waits for that too.
+- **Before `install` there is no state directory, and no lock.** `use` and `base save` then say that sam isn't installed,
+  and the watcher treats that check as not installed, whatever an `install` has written since. Only `install` makes the
+  directory.
+- **`uninstall` removes the lock with the state directory**, which it first renames, so the directory goes in one step.
+  Whoever gets the lock checks that the file is still the one in the directory. If it isn't, it starts over, and finds no
+  installation, or the lock of a new one.
+
+`install` and `uninstall` have the lock while they stop the watcher. That can't deadlock: a watcher that waits for the
+lock stops on SIGTERM, and neither of them waits for the new watcher to check. A watcher from before 0.2 takes no lock.
+
 ## Root helper and sudoers rule
 
 `pmset` and Remote Login need root, and switching from Herdr or from the watcher can't ask for a password. `sam
@@ -117,10 +142,10 @@ settings in memory).
 
 It goes in an order that leaves nothing half done:
 
-1. Every check that can refuse, before any change: SSH that the base has off, a missing helper while there is
-   something to restore, and a `settings.json` sam can't edit.
+1. Take the lock, and then every check that can refuse, before any change: SSH that the base has off, a missing helper
+   while there is something to restore, and a `settings.json` sam can't edit.
 2. Stop the watcher and wait until launchd no longer has it, up to 30 seconds: `launchctl bootout` can return while
-   the watcher still finishes a check, which can switch.
+   the watcher still finishes a check, which can switch when it's from before 0.2 and takes no lock.
 3. Read the Mac again, put back the plugins, restore the base, cancel the wake-ups, and remove the helper, the rule,
    the state, the log directory, and the agent's plist last.
 
@@ -311,6 +336,7 @@ a preflight instead.
 | A bare plugin name matches every marketplace                | The defaults can name crit without naming a marketplace                                 |
 | A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper  |
 | One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`     |
+| A kernel lock on a file, not a file that is the lock        | A process that was killed never leaves one behind that blocks the next                  |
 | The watcher exits when its binary was replaced              | An upgrade takes effect without the user knowing about the launchd agent                |
 | The watcher goes on with the last valid config              | A typo must not stop `low_battery` or `power_cut`                                       |
 | Sign and notarize, not strip the quarantine in the cask     | Only a notarized binary passes Gatekeeper, and stripping the quarantine skips its check |
@@ -347,7 +373,7 @@ specs-agentic-mode/
     ├── config/      # finds, decodes and validates specs-agentic-mode.yml and its profiles
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
-    ├── state/       # the state directory: the base, the active profile, the power cut
+    ├── state/       # the state directory: the base, the active profile, the power cut, the lock
     ├── helper/      # the embedded root helper and the sudoers rule
     ├── launchd/     # the watcher's launchd agent and its log
     ├── claude/      # the Claude Code plugins in Claude Code's settings
