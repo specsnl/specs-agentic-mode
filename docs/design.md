@@ -149,8 +149,16 @@ the power source. That one compares the live `disablesleep` at every check, so i
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
 A power cut belongs to the profile it began in, and ends when the power is back, another profile is active, or the
 profile has no `power_cut` any more. Once it has sent the Mac to sleep, it does so again at every check that finds the
-Mac awake on battery, but only with the lid closed: an open lid means somebody is there. `away` goes first, so a Mac
-taken along while it slept still switches.
+Mac awake on battery, unless somebody is using it. `away` goes first, so a Mac taken along while it slept still
+switches.
+
+An open lid alone isn't use: a Mac also cools better that way. In use is an open lid with a sign of use in the last 5
+minutes: input, from `HIDIdleTime` of `IOHIDSystem` in `ioreg`, which needs no root, or somebody coming to the Mac.
+Opening the lid may not count as input, so the watcher notes that itself: the lid is open and wasn't at the previous
+check, or the Mac slept and woke at another moment than its scheduled wake-up, which also covers a lid that closed and
+opened in between. A new watcher can't know, so it counts an open lid at its first check. It only reads `HIDIdleTime`
+when a power cut would sleep a Mac with its lid open; a failure to read it keeps the Mac awake, since sleeping a Mac
+somebody works on is worse than a flat battery.
 
 The power cut is in `power-cut.json` in the state directory: its profile, when it began, and whether it sent the Mac to
 sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,

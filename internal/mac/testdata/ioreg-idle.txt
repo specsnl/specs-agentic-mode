@@ -1,0 +1,12 @@
++-o IOHIDSystem  <class IOHIDSystem, id 0x100000000, registered, matched, active, busy 0 (47 ms), retain 15>
+    {
+      "IOClass" = "IOHIDSystem"
+      "HIDServiceGlobalModifiersUsage" = 1
+      "IOProviderClass" = "IOResources"
+      "HIDIdleTime" = 13207455569708
+      "HIDServiceSupport" = Yes
+      "CursorState" = {}
+      "HIDPowerOnDelayNS" = 500000000
+      "HIDParameters" = {"HIDInitialKeyRepeat"=250000000,"HIDClickTime"=500000000}
+    }
+    

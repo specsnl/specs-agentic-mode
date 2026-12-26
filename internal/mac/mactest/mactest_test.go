@@ -3,6 +3,7 @@ package mactest_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -53,6 +54,16 @@ func TestMac_Ports(t *testing.T) {
 	got, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadCabled(t.Context())
 	if err != nil || !reflect.DeepEqual(got, m.Ports[1:]) {
 		t.Errorf("ReadCabled = %+v, %v; want %+v", got, err, m.Ports[1:])
+	}
+}
+
+func TestMac_Idle(t *testing.T) {
+	m := mactest.New()
+	m.Idle = 5 * time.Minute
+
+	got, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadIdle(t.Context())
+	if err != nil || got != m.Idle {
+		t.Errorf("ReadIdle = %v, %v; want %v", got, err, m.Idle)
 	}
 }
 
