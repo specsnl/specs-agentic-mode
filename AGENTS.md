@@ -169,7 +169,7 @@ specs-agentic-mode/
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
-    ├── state/       # the state directory: the base, the active profile, the power cut and the lock
+    ├── state/       # the state directory: the base, the active profile, the power cut and the locks
     ├── claude/      # the Claude Code plugins per profile, in Claude Code's settings
     ├── watch/       # the watcher's logic, behind an Env the tests fake
     ├── infra/       # the Runner every program runs through
