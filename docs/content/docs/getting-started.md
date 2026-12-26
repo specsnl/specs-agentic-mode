@@ -38,8 +38,20 @@ Run it as your own user; `sudo` asks for your password once. It:
 4. Makes `fallback_profile` (`laptop` by default) the active profile.
 
 `sam install` refuses when the Mac already looks like a server: idle sleep and lid-closed sleep both off. The base
-has to be the Mac's own settings, so set them back first. It never overwrites a saved base; run it again after an
-upgrade to update the helper, and `sam status` tells you when that's needed.
+has to be the Mac's own settings, so set them back first. It never overwrites a saved base, so you can run it again.
+
+## Upgrade
+
+```sh
+brew upgrade specsnl/tap/specs-agentic-mode
+sam status
+```
+
+The watcher notices the new version and restarts itself after two checks, within about a minute; `watch.log` has the
+version it runs. Run `sam install` again:
+
+- when `sam status` says the helper is older than this sam;
+- once after an upgrade from 0.1, whose watcher doesn't restart itself.
 
 ## Write the config: `sam config init`
 
