@@ -28,6 +28,7 @@ export function mac(status = {}) {
       profile: { name: "server", since: "2026-01-05T09:00:00Z" },
       differences: [],
       warnings: [],
+      watcher: { running: true, pid: 924, version: "0.2.0", others: [] },
       claude_plugins: null,
       ...status,
     },

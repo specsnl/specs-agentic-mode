@@ -5,6 +5,7 @@ Network:         none
 SSH:             off
 Claude plugins:  your own settings
 Helper:          not installed
+Watcher:         not running
 
 Setting       power  battery
 sleep         1      1

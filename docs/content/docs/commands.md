@@ -7,20 +7,20 @@ weight: 9
 compares the live settings with the active profile and prints the differences on stderr; see
 [Changes made by hand]({{< ref "changes-made-by-hand.md" >}}).
 
-| Command                          | Does                                                                                                                |
-|----------------------------------|---------------------------------------------------------------------------------------------------------------------|
-| `sam install`                    | Saves the base, installs the root helper, its sudoers rule and the watcher's launchd agent                          |
-| `sam use <profile>`              | Switches to a profile                                                                                               |
-| `sam profiles`                   | Lists the profiles; the active one is marked with `*`                                                               |
-| `sam status`                     | The active profile, the live settings, the network's router, the helper, the automatic switches and the differences |
-| `sam base save`                  | Takes changes made by hand into the base                                                                            |
-| `sam watch`                      | Run by launchd: switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}})               |
-| `sam uninstall`                  | Restores the base and removes everything `install` added                                                            |
-| `sam config init`                | Writes the config file, with this Mac's cabled network adapter; see [Configuration]({{< ref "configuration.md" >}}) |
-| `sam config show`                | The config sam uses: the file merged with the defaults                                                              |
-| `sam config path`                | Where the config file is, or goes                                                                                   |
-| `sam completion bash\|zsh\|fish` | Shell completion for both names, including profile names                                                            |
-| `sam version`                    | The version                                                                                                         |
+| Command                          | Does                                                                                                                             |
+|----------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `sam install`                    | Saves the base, installs the root helper, its sudoers rule and the watcher's launchd agent                                       |
+| `sam use <profile>`              | Switches to a profile                                                                                                            |
+| `sam profiles`                   | Lists the profiles; the active one is marked with `*`                                                                            |
+| `sam status`                     | The active profile, the live settings, the network's router, the helper, the watcher, the automatic switches and the differences |
+| `sam base save`                  | Takes changes made by hand into the base                                                                                         |
+| `sam watch`                      | Run by launchd: switches automatically; see [Automatic switches]({{< ref "automatic-switches.md" >}})                            |
+| `sam uninstall`                  | Restores the base and removes everything `install` added                                                                         |
+| `sam config init`                | Writes the config file, with this Mac's cabled network adapter; see [Configuration]({{< ref "configuration.md" >}})              |
+| `sam config show`                | The config sam uses: the file merged with the defaults                                                                           |
+| `sam config path`                | Where the config file is, or goes                                                                                                |
+| `sam completion bash\|zsh\|fish` | Shell completion for both names, including profile names                                                                         |
+| `sam version`                    | The version                                                                                                                      |
 
 ## Flags
 

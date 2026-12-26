@@ -147,7 +147,7 @@ It goes in an order that leaves nothing half done:
 2. Stop the watcher and wait until launchd no longer has it, up to 30 seconds: `launchctl bootout` can return while
    the watcher still finishes a check, which can switch when it's from before 0.2 and takes no lock.
 3. Read the Mac again, put back the plugins, restore the base, cancel the wake-ups, and remove the helper, the rule,
-   the state, the log directory, and the agent's plist last.
+   the state, the log directory, and the agent's plist last. Then warn about watchers that still run.
 
 When something fails after the watcher stopped, also by Ctrl-C, `uninstall` starts it again if it ran before, and
 warns when that fails too. A second `sam uninstall` then does what's left: with the base live already it doesn't
@@ -291,6 +291,25 @@ under the lock for a switch, it compares that file with the one in the state dir
 lock and starts over: it does nothing without an installation, and waits when a new install has a watcher.
 
 The lock is per user, as the state directory is. It doesn't stop the watcher of another user on the same Mac.
+
+### Seeing the watcher
+
+`sam status` shows whether the watcher runs, its version and its process ID. It warns when an installed sam has no
+watcher, when more than one runs, and when the watcher runs another version than this sam. Those warnings come before the
+others, because the Herdr mod shows only the first. `use` and the other commands don't look, since it's rare and would
+cost time at every command.
+
+The processes come from one `ps` call, which takes about 30 ms: `ps -axo pid=,uid=,ucomm=,command=`. `ucomm` is the name
+of the program's file as the kernel knows it, so an editor, a shell or a `grep` with `sam watch` among its arguments
+doesn't count. It shows other users' processes too, which are marked as such: two users with sam switch the same Mac.
+
+Which of them acts, and its version, comes from `watcher.lock`, and only when its process ID is one of this user's
+watchers. `status` never tries the lock itself: a watcher that starts at that moment would find it taken. A watcher that
+isn't in the file is still starting, or from before 0.2. It counts as running, with an unknown version.
+
+`install` waits up to 5 seconds until one watcher runs, of its own version, and prints the same warnings when that takes
+longer: a successful `launchctl bootstrap` doesn't say that the watcher runs. `uninstall` names the watchers that are
+left. sam never stops a watcher that its own launchd agent didn't start.
 
 ## The Herdr mod
 

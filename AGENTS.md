@@ -117,7 +117,8 @@ Rulesets.
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
-  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`.
+  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`;
+  the harness itself answers `ps` with the watcher that launchd runs.
 - **The Herdr mod is tested outside Herdr**, in `herdr/test/`, so nothing of it is copied into Herdr with the mod. The
   tests load `main.js` with stubs for the `herdr`, `gpui-kit` and `gpui-base` modules, and `FakeHerdr` in `fake.mjs`
   answers the programs it runs and can hold one, to test what happens meanwhile. A function the mod newly imports from

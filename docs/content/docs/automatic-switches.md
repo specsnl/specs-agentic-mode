@@ -23,6 +23,25 @@ Only one watcher acts at a time. When you start `sam watch` yourself while the o
 which process is the watcher and waits. It takes over when that one stops, and Ctrl-C stops it. This goes per user: it
 doesn't stop the watcher of another user on the same Mac.
 
+`sam status` shows the watcher that acts:
+
+```text
+Watcher:         running, version 0.2.0 (process 924)
+```
+
+`sam status --json` has it under `watcher`, with the other watchers in `others`. sam warns, but never stops a watcher
+that `sam install` didn't start:
+
+| Warning                       | What to do                                                                                 |
+|-------------------------------|--------------------------------------------------------------------------------------------|
+| your watcher doesn't run      | `sam install` starts it; `watch.log` can say why it stopped                                |
+| 2 watchers run                | stop the one you started yourself, with Ctrl-C in its terminal or `kill` and its number    |
+| … of another user             | both switch the same Mac: run `sam uninstall` as one user, then `sam install` as the other |
+| runs version …, this sam is … | wait a minute after an upgrade; `sam install` when it stays                                |
+| the version … is unknown      | it was still starting, or is from before 0.2: `sam install` replaces it when it stays      |
+
+`launchctl print gui/$(id -u)/nl.specs.agentic-mode.watch` has the `pid` of the one `sam install` started.
+
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
 restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often.
 
