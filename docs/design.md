@@ -217,7 +217,9 @@ Without `adapter_mac`, any time on battery counts as a power cut, and `away` doe
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
 `low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:
 on power with the adapter after `away`, on power after `low_battery`. The state file, not the watcher's memory, holds
-it, so a restart keeps it, and a `use` by hand, which saves a new `Active`, drops it. A profile's `network` switches
+it, so a restart keeps it, and a `use` by hand, which saves a new `Active`, drops it. The watcher drops one to a profile
+that the last valid config doesn't have, before it looks for anything to switch for: it would fail at every check, and
+keep the other switches from their turn. That only edits `active.json`, not the Mac. A profile's `network` switches
 when the Mac joins a listed network, told by the router's MAC address in configd's network signature, which `scutil`
 reads from `State:/Network/Service/*/IPv4`. The Wi-Fi name needs Location Services permission, and `arp` and `netstat`
 leave out every MAC address for a program without Local Network permission, which sam doesn't have; configd's state

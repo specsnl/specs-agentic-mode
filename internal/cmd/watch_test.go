@@ -236,6 +236,47 @@ func TestWatch_InvalidConfig(t *testing.T) {
 	})
 }
 
+// A switch back to a profile that is gone from the config: dropped from the
+// state at the first check, without a change to the Mac.
+func TestWatch_SwitchBackGone(t *testing.T) {
+	h := newHarness(t)
+	h.installed("laptop")
+
+	active, _, err := h.store().LoadActive()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := active
+	active.SwitchBack = &state.SwitchBack{To: "office", Reason: state.ReasonLowBattery}
+
+	if err := h.store().SaveActive(active); err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer cancel()
+
+		_, stderr, err := h.runContext(ctx, "watch")
+		if err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+
+		if strings.Count(stderr, "office") != 1 {
+			t.Errorf("stderr = %s, want one line about office", stderr)
+		}
+	})
+
+	if got, _, err := h.store().LoadActive(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("active = %+v, %v; want %+v", got, err, want)
+	}
+
+	if calls := h.mac.HelperCalls(); len(calls) != 0 {
+		t.Errorf("helper calls = %q, want none", calls)
+	}
+}
+
 // Without an installation the watcher says where it looked, once.
 func TestWatch_NotInstalled(t *testing.T) {
 	h := newHarness(t)

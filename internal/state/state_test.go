@@ -109,6 +109,42 @@ func TestActive(t *testing.T) {
 	}
 }
 
+func TestDropSwitchBack(t *testing.T) {
+	s := state.Store{Dir: t.TempDir()}
+	back := state.SwitchBack{To: "server", Reason: state.ReasonAway}
+
+	if err := s.DropSwitchBack(back); err != nil {
+		t.Errorf("DropSwitchBack before use = %v", err)
+	}
+
+	p := config.Default().Profiles["laptop"]
+	saved := state.Active{
+		Profile: "laptop", Hash: p.Hash(), Applied: p.Settings(), Since: time.Unix(0, 0).UTC(), SwitchBack: &back,
+	}
+
+	if err := s.SaveActive(saved); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.DropSwitchBack(state.SwitchBack{To: "server", Reason: state.ReasonLowBattery}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _, err := s.LoadActive(); err != nil || !reflect.DeepEqual(got, saved) {
+		t.Errorf("after dropping another one, active = %+v, %v; want it unchanged", got, err)
+	}
+
+	if err := s.DropSwitchBack(back); err != nil {
+		t.Fatal(err)
+	}
+
+	saved.SwitchBack = nil
+
+	if got, _, err := s.LoadActive(); err != nil || !reflect.DeepEqual(got, saved) {
+		t.Errorf("active = %+v, %v; want only the switch back gone: %+v", got, err, saved)
+	}
+}
+
 func TestCorrupt(t *testing.T) {
 	s := state.Store{Dir: t.TempDir()}
 	if err := os.WriteFile(s.Path(state.BaseFile), []byte("{"), 0o600); err != nil {

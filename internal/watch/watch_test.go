@@ -143,6 +143,16 @@ func (e *env) SavePowerCut(c *state.PowerCut) error {
 	return nil
 }
 
+func (e *env) DropSwitchBack(back state.SwitchBack) error {
+	if err := e.call("drop the switch back to " + back.To); err != nil {
+		return err
+	}
+
+	e.back = nil
+
+	return nil
+}
+
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
 
 func (e *env) Idle(context.Context) (time.Duration, error) {
@@ -1699,6 +1709,100 @@ func TestDifferences(t *testing.T) {
 
 	check(t, w, e, "notify The live settings differ from laptop: see sam status.")
 	check(t, w, e)
+}
+
+const serverNotBack = "notify The config has no server any more, so sam doesn't switch back to it."
+
+// A switch back to a profile that is gone is dropped once, and the other
+// automatic switches work in the same check.
+func TestSwitchBack_ProfileGone(t *testing.T) {
+	for _, reason := range []string{state.ReasonLowBattery, state.ReasonAway} {
+		for _, source := range []mac.Source{mac.Power, mac.Battery} {
+			t.Run(reason+" on "+string(source), func(t *testing.T) {
+				e := newEnv(t, laptopNetworks, "laptop")
+				e.back = &state.SwitchBack{To: "server", Reason: reason}
+				e.live.Supply.Source = mac.Battery
+				w, _, log := newWatcher(e)
+
+				check(t, w, e)
+
+				e.live.Supply.Source = source
+				delete(e.cfg.Profiles, "server")
+
+				e.gateways = []string{office}
+
+				check(t, w, e,
+					"drop the switch back to server",
+					serverNotBack,
+					"switch hybrid",
+					"notify Switched to hybrid: joined the network of router "+office+".",
+				)
+
+				check(t, w, e)
+				logged(t, log, "not switching back to it", 1)
+			})
+		}
+	}
+}
+
+// While the state can't be written the other switches work all the same, and
+// the user is told once it's gone.
+func TestSwitchBack_ProfileGoneUnwritable(t *testing.T) {
+	e := newEnv(t, laptopNetworks, "laptop")
+	e.back = &state.SwitchBack{To: "server", Reason: state.ReasonLowBattery}
+	delete(e.cfg.Profiles, "server")
+
+	e.failing = []string{"drop"}
+	w, _, log := newWatcher(e)
+
+	check(t, w, e, "failed drop the switch back to server")
+	check(t, w, e, "failed drop the switch back to server")
+	logged(t, log, "is still there", 1)
+
+	e.failing = nil
+
+	check(t, w, e, "drop the switch back to server", serverNotBack)
+	check(t, w, e)
+}
+
+// An invalid config doesn't tell that a profile is gone: the last valid one
+// decides, and without one the switch back stays.
+func TestSwitchBack_InvalidConfig(t *testing.T) {
+	const yaml = "profiles:\n  hybrid:\n    low_battery: { switch_back: true }\n"
+
+	invalid := errors.New("line 3: field sssh not found")
+
+	t.Run("after a valid one", func(t *testing.T) {
+		e := newEnv(t, yaml, "laptop")
+		e.back = &state.SwitchBack{To: "hybrid", Reason: state.ReasonLowBattery}
+		e.live.Supply.Source = mac.Battery
+		w, _, _ := newWatcher(e)
+
+		check(t, w, e)
+
+		e.cfgErr = invalid
+
+		check(t, w, e, "notify "+lastValid)
+
+		e.live.Supply.Source = mac.Power
+
+		check(t, w, e, "switch hybrid", "notify Switched to hybrid: back on power.")
+	})
+
+	t.Run("at the start", func(t *testing.T) {
+		e := newEnv(t, yaml, "laptop")
+		e.applied = e.cfg.Profiles["laptop"]
+		e.back = &state.SwitchBack{To: "hybrid", Reason: state.ReasonLowBattery}
+		e.cfgErr = invalid
+		w, _, _ := newWatcher(e)
+
+		check(t, w, e, "notify "+noneValid)
+		check(t, w, e)
+
+		e.cfgErr = nil
+
+		check(t, w, e, "switch hybrid", "notify Switched to hybrid: back on power.")
+	})
 }
 
 const (

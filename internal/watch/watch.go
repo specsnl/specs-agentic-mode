@@ -54,6 +54,10 @@ type Env interface {
 	// SavePowerCut saves the power cut, or removes it when it's nil.
 	SavePowerCut(c *state.PowerCut) error
 
+	// DropSwitchBack removes back from the saved active profile, without
+	// changing anything on the Mac.
+	DropSwitchBack(back state.SwitchBack) error
+
 	// Adapters returns the MAC addresses of the network interfaces there are.
 	Adapters(ctx context.Context) ([]string, error)
 
@@ -91,6 +95,10 @@ type Watcher struct {
 	// gone is the active profile the config no longer had at the last check;
 	// empty when it had it.
 	gone string
+
+	// undropped is set while the switch back to a profile that is gone couldn't
+	// be removed from the state.
+	undropped bool
 
 	// lastSource is the power source the last check acted on.
 	lastSource mac.Source
@@ -222,6 +230,8 @@ func (w *Watcher) Check(ctx context.Context) error {
 
 		return nil
 	}
+
+	w.dropSwitchBack(ctx, snap.Active)
 
 	if w.cut != nil && !onBattery {
 		w.lastSource = live.Supply.Source
@@ -384,6 +394,38 @@ func (w *Watcher) noteGone(ctx context.Context, name string, there bool) {
 
 	w.logf("the config has no %s any more: no automatic switches until another profile is active", name)
 	w.notify(ctx, fmt.Sprintf("The config has no %s any more, so nothing switches automatically: see sam status.", name))
+}
+
+// dropSwitchBack drops a switch back to a profile the config no longer has, so
+// it doesn't fail at every check. This check goes on without it, also when the
+// state can't be written; the next one tries that again.
+func (w *Watcher) dropSwitchBack(ctx context.Context, active *state.Active) {
+	back := active.SwitchBack
+	if back == nil {
+		return
+	}
+
+	if _, ok := w.cfg.Profiles[back.To]; ok {
+		return
+	}
+
+	active.SwitchBack = nil
+	w.backStreak = streak{}
+
+	if err := w.Env.DropSwitchBack(*back); err != nil {
+		if !w.undropped {
+			w.logf("the switch back to %s, which the config no longer has, is still there: %v", back.To, err)
+		}
+
+		w.undropped = true
+
+		return
+	}
+
+	w.undropped = false
+
+	w.logf("the config has no %s any more: not switching back to it", back.To)
+	w.notify(ctx, fmt.Sprintf("The config has no %s any more, so sam doesn't switch back to it.", back.To))
 }
 
 // reasonGone reports whether the reason for an automatic switch is gone: the
