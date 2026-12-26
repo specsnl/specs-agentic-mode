@@ -1,14 +1,22 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
+	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
+	"github.com/specsnl/specs-agentic-mode/internal/infra"
 	"github.com/specsnl/specs-agentic-mode/internal/infra/infratest"
 	"github.com/specsnl/specs-agentic-mode/internal/launchd"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -188,6 +196,10 @@ func TestUninstall(t *testing.T) {
 		t.Errorf("the last helper call is %q, want wake-cancel", last)
 	}
 
+	if first := h.changes()[0]; first != "bootout" || h.watching {
+		t.Errorf("uninstall starts with %q, watching %v; want the watcher stopped first", first, h.watching)
+	}
+
 	if sudo := h.sudoCalls(); len(sudo) != 1 || sudo[0].Command.Args[2] != helper.UninstallScript {
 		t.Errorf("sudo = %+v, want the uninstall script", sudo)
 	}
@@ -199,17 +211,73 @@ func TestUninstall(t *testing.T) {
 	}
 }
 
+// inServer switches to server, which turns the plugin crit off, and returns
+// Claude Code's settings file.
+func (h *harness) inServer() string {
+	h.t.Helper()
+
+	h.installPlugins("crit@example-market")
+	path := h.claudeSettings(userSettings)
+	h.installed("laptop")
+
+	if _, _, err := h.run("use", "server"); err != nil {
+		h.t.Fatal(err)
+	}
+
+	h.runner = &infratest.Runner{Handle: h.runner.Handle}
+
+	return path
+}
+
+// files returns the contents of Claude Code's settings and of every file in the
+// state directory.
+func (h *harness) files(settings string) map[string]string {
+	h.t.Helper()
+
+	entries, err := os.ReadDir(h.store().Dir)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+
+	files := map[string]string{settings: readFile(h.t, settings)}
+	for _, e := range entries {
+		files[e.Name()] = readFile(h.t, h.store().Path(e.Name()))
+	}
+
+	return files
+}
+
+// changes returns the calls that change something, shortened: what launchctl
+// does, the helper's arguments, and the scripts run as root.
+func (h *harness) changes() []string {
+	var changes []string
+
+	for _, c := range h.runner.Calls() {
+		switch args := c.Command.Args; {
+		case c.Command.Name == mac.Launchctl && args[0] != "print":
+			changes = append(changes, args[0])
+		case c.Command.Name == sudo && c.Interactive:
+			changes = append(changes, "sudo")
+		case c.Command.Name == sudo:
+			changes = append(changes, strings.Join(args[2:], " "))
+		}
+	}
+
+	return changes
+}
+
 func TestUninstall_OverSSH(t *testing.T) {
 	h := newHarness(t)
-	h.installed("server") // SSH on; the base has it off
+	settings := h.inServer() // SSH on; the base has it off
+	before := h.files(settings)
 	h.env["SSH_CONNECTION"] = "192.0.2.1 50000 192.0.2.2 22"
 
 	if _, _, err := h.run("uninstall"); !errors.Is(err, ErrWouldCutOff) {
 		t.Fatalf("uninstall over SSH = %v, want ErrWouldCutOff", err)
 	}
 
-	if h.mac.HelperCalls() != nil || len(h.sudoCalls()) != 0 {
-		t.Error("uninstall changed something after refusing")
+	if got := h.files(settings); !maps.Equal(got, before) || h.changes() != nil {
+		t.Errorf("after refusing, files = %q and changes = %q; want %q and none", got, h.changes(), before)
 	}
 
 	if _, _, err := h.run("uninstall", "--force"); err != nil || h.mac.State().Settings.SSH {
@@ -219,7 +287,8 @@ func TestUninstall_OverSSH(t *testing.T) {
 
 func TestUninstall_HelperMissing(t *testing.T) {
 	h := newHarness(t)
-	h.installed("server")
+	settings := h.inServer()
+	before := h.files(settings)
 
 	if err := os.Remove(h.helper); err != nil {
 		t.Fatal(err)
@@ -227,6 +296,271 @@ func TestUninstall_HelperMissing(t *testing.T) {
 
 	if _, _, err := h.run("uninstall"); err == nil || !strings.Contains(err.Error(), "helper is missing") {
 		t.Errorf("uninstall = %v", err)
+	}
+
+	if got := h.files(settings); !maps.Equal(got, before) || h.changes() != nil {
+		t.Errorf("after refusing, files = %q and changes = %q; want %q and none", got, h.changes(), before)
+	}
+}
+
+func TestUninstall_InvalidSettings(t *testing.T) {
+	h := newHarness(t)
+	settings := h.inServer()
+	h.claudeSettings("{\n  \"theme\": \"dark\",\n}\n")
+
+	before := h.files(settings)
+
+	if _, _, err := h.run("uninstall"); !errors.Is(err, claude.ErrSettings) {
+		t.Errorf("uninstall = %v, want claude.ErrSettings", err)
+	}
+
+	if got := h.files(settings); !maps.Equal(got, before) || h.changes() != nil {
+		t.Errorf("after refusing, files = %q and changes = %q; want %q and none", got, h.changes(), before)
+	}
+}
+
+// A settings file that reads fine but can't be written only shows when sam
+// writes it: nothing else has changed by then, and the watcher runs again.
+func TestUninstall_SettingsNotWritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+
+	h := newHarness(t)
+	settings := h.inServer()
+	before := h.files(settings)
+
+	if err := os.Chmod(filepath.Dir(settings), 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { os.Chmod(filepath.Dir(settings), 0o700) }) //nolint:errcheck,gosec // the temporary directory's cleanup reports it
+
+	if _, _, err := h.run("uninstall"); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("uninstall = %v, want os.ErrPermission", err)
+	}
+
+	if got := h.files(settings); !maps.Equal(got, before) {
+		t.Errorf("files = %q, want %q", got, before)
+	}
+
+	if want := []string{"bootout", "bootout", "bootstrap"}; !slices.Equal(h.changes(), want) || !h.watching {
+		t.Errorf("changes = %q, watching %v; want %q", h.changes(), h.watching, want)
+	}
+}
+
+// launchctl bootout returns while the watcher still finishes a check, which can
+// switch: nothing is restored before it's gone, and then from what it left.
+func TestUninstall_WaitsForTheWatcher(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.inServer()
+
+		polls := 0
+		handle := h.runner.Handle
+		h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+			switch {
+			case slices.Contains(c.Command.Args, "bootout"):
+				polls = 3
+
+				return nil, nil
+			case polls > 0 && slices.Equal(c.Command.Args, []string{"print", launchd.Target(h.uid)}):
+				if polls--; polls == 0 {
+					h.watching = false
+					h.mac.Set(func(st *mac.State) { st.Settings.Power[mac.Battery]["displaysleep"] = 42 })
+				}
+			case h.watching && c.Command.Name == sudo:
+				t.Errorf("%s runs before the watcher is gone", c.Command)
+			}
+
+			return handle(c)
+		}
+
+		base, _ := h.store().LoadBase()
+
+		if _, _, err := h.run("uninstall"); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := h.mac.State().Settings; !reflect.DeepEqual(got, base.Settings) {
+			t.Errorf("the Mac = %+v, want the base %+v", got, base.Settings)
+		}
+	})
+}
+
+func TestUninstall_WatcherKeepsRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		settings := h.inServer()
+		before := h.files(settings)
+
+		handle := h.runner.Handle
+		h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+			if slices.Contains(c.Command.Args, "bootout") {
+				return nil, infratest.ExitError{Code: 36}
+			}
+
+			return handle(c)
+		}
+
+		if _, _, err := h.run("uninstall"); err == nil || !strings.Contains(err.Error(), "it still runs after 30s") {
+			t.Errorf("uninstall = %v, want a timeout", err)
+		}
+
+		want := []string{"bootout", "bootout", "bootstrap"}
+		if got := h.files(settings); !maps.Equal(got, before) || !slices.Equal(h.changes(), want) {
+			t.Errorf("files = %q, changes = %q; want %q and %q", got, h.changes(), before, want)
+		}
+	})
+}
+
+// contextRunner runs nothing once the context is cancelled, like
+// infra.ExecRunner.
+type contextRunner struct{ infra.Runner }
+
+func (r contextRunner) Output(ctx context.Context, c infra.Command) ([]byte, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
+	return r.Runner.Output(ctx, c)
+}
+
+func (r contextRunner) Run(ctx context.Context, c infra.Command) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	return r.Runner.Run(ctx, c)
+}
+
+// After a failure at any step the watcher runs again, if it did before, and
+// a second uninstall finishes the job.
+func TestUninstall_Fails(t *testing.T) {
+	boom := errors.New("boom")
+
+	for _, step := range []string{"bootout", "pmset", "wake-cancel", helper.UninstallScript} {
+		for _, tt := range []struct {
+			name              string
+			watching, ctrlC   bool
+			bootstrapFails    bool
+			wantErr           error
+			wantWatching      bool
+			wantStderrWarning bool
+		}{
+			{name: "fails", watching: true, wantErr: boom, wantWatching: true},
+			{name: "Ctrl-C", watching: true, ctrlC: true, wantErr: context.Canceled, wantWatching: true},
+			{name: "no watcher", wantErr: boom},
+			{name: "restart fails", watching: true, bootstrapFails: true, wantErr: boom, wantStderrWarning: true},
+		} {
+			if step == "bootout" && !tt.ctrlC {
+				continue // a failing bootout is left to the wait
+			}
+
+			t.Run(strings.Fields(step)[0]+" "+tt.name, func(t *testing.T) {
+				h := newHarness(t)
+				settings := h.inServer()
+				h.watching = tt.watching
+				base, _ := h.store().LoadBase()
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				handle := h.runner.Handle
+				failing := true
+				h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+					switch {
+					case failing && tt.bootstrapFails && slices.Contains(c.Command.Args, "bootstrap"):
+						return nil, errors.New("no bootstrap")
+					case failing && c.Command.Name != mac.PMSet && slices.Contains(c.Command.Args, step):
+						if tt.ctrlC {
+							cancel()
+
+							return nil, ctx.Err()
+						}
+
+						return nil, boom
+					}
+
+					return handle(c)
+				}
+
+				d := h.deps()
+				d.runner = contextRunner{h.runner}
+
+				var stderr bytes.Buffer
+
+				root := newRootCmd(d)
+				root.SetOut(io.Discard)
+				root.SetErr(&stderr)
+				root.SetArgs([]string{"uninstall"})
+
+				if err := root.ExecuteContext(ctx); !errors.Is(err, tt.wantErr) {
+					t.Errorf("uninstall = %v, want %v", err, tt.wantErr)
+				}
+
+				if h.watching != tt.wantWatching || strings.Contains(stderr.String(), "no bootstrap") != tt.wantStderrWarning {
+					t.Errorf("watching = %v, want %v; stderr %q", h.watching, tt.wantWatching, stderr.String())
+				}
+
+				if !tt.watching && slices.Contains(h.changes(), "bootstrap") {
+					t.Error("uninstall started a watcher that didn't run")
+				}
+
+				failing = false
+
+				if _, _, err := h.run("uninstall"); err != nil {
+					t.Fatalf("a second uninstall = %v", err)
+				}
+
+				if got := h.mac.State().Settings; !reflect.DeepEqual(got, base.Settings) {
+					t.Errorf("the Mac = %+v, want the base %+v", got, base.Settings)
+				}
+
+				if got := readFile(t, settings); got != userSettings {
+					t.Errorf("the Claude Code settings = %s", got)
+				}
+
+				if h.watching {
+					t.Error("the watcher still runs")
+				}
+			})
+		}
+	}
+}
+
+// Removing the state fails after the helper is gone: a second uninstall has
+// nothing to restore, so it doesn't need the helper.
+func TestUninstall_FailsAfterTheHelperIsGone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+
+	h := newHarness(t)
+	h.inServer()
+
+	parent := filepath.Dir(h.store().Dir)
+	if err := os.Chmod(parent, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := h.run("uninstall")
+
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if !errors.Is(err, os.ErrPermission) || !h.watching {
+		t.Errorf("uninstall = %v, watching %v; want os.ErrPermission and the watcher back", err, h.watching)
+	}
+
+	// The base goes with the state, or not: put it back to need the check.
+	if err := h.store().SaveBase(state.Base{Settings: h.mac.State().Settings, SavedAt: h.now}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := h.run("uninstall"); err != nil {
+		t.Errorf("a second uninstall = %v", err)
 	}
 }
 
