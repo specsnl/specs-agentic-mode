@@ -174,6 +174,9 @@ A session only counts as stale when the switch changed `claude_plugins`: the mod
 profile it sees for the first time counts as a change when it sets plugins at all.
 The menu hands a switch to the bar as the `agentic-mode.use-<profile>` command, as the palette does: Herdr cancels a
 closed popup's tasks, so a switch run from the menu would never refresh the bar.
+The timer doesn't read the state during a switch, and what a read that started before one finds is dropped: the bar
+shows the switch until `use` is done, and never goes back to the state from before it. That also goes for a switch that
+fails.
 
 The bar also shows the profile of the machine the focused terminal runs on, when that isn't this Mac. It takes the
 machine from the terminal's address (`mcmac/t7`), not from the space, since that is the terminal being looked at. It
