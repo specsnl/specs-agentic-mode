@@ -178,6 +178,22 @@ func TestUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	log := h.watcherLog("2026-12-01 09:00:00 watching\n")
+
+	other := filepath.Join(filepath.Dir(launchd.LogDir(h.home)), "other.log")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	handle := h.runner.Handle
+	h.runner.Handle = func(c infratest.Call) ([]byte, error) {
+		if _, err := os.Stat(log); h.watching && err != nil {
+			t.Errorf("before %s, with the watcher running: %v", c.Command, err)
+		}
+
+		return handle(c)
+	}
+
 	base, _ := h.store().LoadBase()
 
 	stdout, _, err := h.run("uninstall")
@@ -204,10 +220,14 @@ func TestUninstall(t *testing.T) {
 		t.Errorf("sudo = %+v, want the uninstall script", sudo)
 	}
 
-	for _, path := range []string{h.store().Dir, launchd.PlistPath(h.home)} {
+	for _, path := range []string{h.store().Dir, launchd.PlistPath(h.home), filepath.Dir(log)} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there", path)
 		}
+	}
+
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("uninstall removed another program's log: %v", err)
 	}
 }
 
@@ -225,6 +245,22 @@ func (h *harness) inServer() string {
 	}
 
 	h.runner = &infratest.Runner{Handle: h.runner.Handle}
+
+	return path
+}
+
+// watcherLog writes the watcher's log and returns its path.
+func (h *harness) watcherLog(data string) string {
+	h.t.Helper()
+
+	path := launchd.LogPath(h.home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 
 	return path
 }

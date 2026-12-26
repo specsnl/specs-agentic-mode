@@ -104,8 +104,9 @@ SSH is `systemsetup -setremotelogin on|off` in the helper. When that needs Full 
 `/System/Library/LaunchDaemons/ssh.plist`.
 
 `sam uninstall` restores the base through the helper, cancels pending wake-ups, and removes the helper, the rule, the
-launchd agent and the state, and puts back the Claude Code plugins. Restoring uses the base, never `pmset restoredefaults`
-(factory settings) or a copied `com.apple.PowerManagement.*.plist` (macOS also keeps the settings in memory).
+launchd agent, its log directory and the state, and puts back the Claude Code plugins. Restoring uses the base, never
+`pmset restoredefaults` (factory settings) or a copied `com.apple.PowerManagement.*.plist` (macOS also keeps the
+settings in memory).
 
 It goes in an order that leaves nothing half done:
 
@@ -114,7 +115,7 @@ It goes in an order that leaves nothing half done:
 2. Stop the watcher and wait until launchd no longer has it, up to 30 seconds: `launchctl bootout` can return while
    the watcher still finishes a check, which can switch.
 3. Read the Mac again, put back the plugins, restore the base, cancel the wake-ups, and remove the helper, the rule,
-   the state, and the agent's plist last.
+   the state, the log directory, and the agent's plist last.
 
 When something fails after the watcher stopped, also by Ctrl-C, `uninstall` starts it again if it ran before, and
 warns when that fails too. A second `sam uninstall` then does what's left: with the base live already it doesn't
@@ -154,6 +155,11 @@ the next one). It acts on the active profile's `away`, `power_cut` and `low_batt
 | Power cut (router off too)                 | yes        | yes (link down) | keeps running, then `power_cut` |
 | Adapter unplugged at the desk, still on AC | no         | no              | nothing                         |
 | Unplugged and taken along                  | yes        | no              | switches to `laptop`            |
+
+launchd sends the watcher's output to `~/Library/Logs/specs-agentic-mode/watch.log`, which stays below 1 MB: before
+each check, the watcher cuts a log over 512 KB down to its last 256 KB of whole lines. It rewrites the file in place,
+because launchd holds it open while the watcher runs, so a renamed file would keep growing; launchd opens it to
+append, so new lines follow what's left. A failure to trim never stops the watcher.
 
 macOS has no "wake every N minutes", so `power_cut` chains single `pmset schedule wake` events through the helper.
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
@@ -252,7 +258,7 @@ specs-agentic-mode/
     ├── profile/     # the expected state, the differences, and the helper calls that apply a profile
     ├── state/       # the state directory: the base, the active profile
     ├── helper/      # the embedded root helper and the sudoers rule
-    ├── launchd/     # the watcher's launchd agent
+    ├── launchd/     # the watcher's launchd agent and its log
     ├── claude/      # the Claude Code plugins in Claude Code's settings
     ├── watch/       # the watcher
     ├── xdg/         # $XDG_CONFIG_HOME and $XDG_STATE_HOME with their defaults

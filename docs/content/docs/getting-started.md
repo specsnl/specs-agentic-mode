@@ -73,9 +73,9 @@ sam uninstall
 brew uninstall specsnl/tap/specs-agentic-mode
 ```
 
-`sam uninstall` restores the base, cancels the wake-ups sam scheduled, and removes the helper, the sudoers rule,
-the launchd agent and the state. It restores from the base, never with `pmset restoredefaults`, which would set the
-factory settings instead of yours.
+`sam uninstall` restores the base, cancels the wake-ups sam scheduled, and removes the helper, the sudoers rule, the
+launchd agent, its log in `~/Library/Logs/specs-agentic-mode` and the state. It restores from the base, never with
+`pmset restoredefaults`, which would set the factory settings instead of yours.
 
 It stops the watcher first. When something fails after that, a wrong password for example, sam starts the watcher
 again; run `sam uninstall` again to finish.

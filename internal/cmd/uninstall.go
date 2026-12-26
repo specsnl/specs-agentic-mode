@@ -39,9 +39,9 @@ func newUninstallCmd(d deps) *cobra.Command {
 		Short: "Restore the base and remove everything install added",
 		Long: `Restore the base, the Mac's own settings, through the helper, cancel the
 wake-ups sam scheduled, and remove the helper, the sudoers rule, the watcher's
-launchd agent and the state. The Claude Code plugins a profile turned off or on
-go back to what they were, unless you changed them since. sudo may ask for your
-password.
+launchd agent, its log directory ~/Library/Logs/specs-agentic-mode and the
+state. The Claude Code plugins a profile turned off or on go back to what they
+were, unless you changed them since. sudo may ask for your password.
 
 Restoring uses the base, never pmset restoredefaults, which would set the
 factory settings. Over SSH it refuses when the base has SSH off, unless --force.
@@ -165,11 +165,16 @@ func (d deps) uninstall(cmd *cobra.Command, installed int) error {
 		return err
 	}
 
+	logs := launchd.LogDir(home)
+	if err := os.RemoveAll(logs); err != nil {
+		return fmt.Errorf("remove the watcher's log: %w", err)
+	}
+
 	if err := os.Remove(launchd.PlistPath(home)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the launchd agent: %w", err)
 	}
 
-	fmt.Fprintf(out, "Removed the helper, the sudoers rule, the launchd agent and %s.\n", w.store.Dir)
+	fmt.Fprintf(out, "Removed the helper, the sudoers rule, the launchd agent, %s and %s.\n", w.store.Dir, logs)
 
 	return nil
 }

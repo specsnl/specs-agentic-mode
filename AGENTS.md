@@ -147,7 +147,7 @@ specs-agentic-mode/
     ├── cmd/         # one file per Cobra command: root, version; deps, the test seam, in root.go
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
     ├── helper/      # the root helper (helper.sh, embedded), its sudoers rule and install scripts
-    ├── launchd/     # the watcher's launchd agent
+    ├── launchd/     # the watcher's launchd agent and its log
     ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
