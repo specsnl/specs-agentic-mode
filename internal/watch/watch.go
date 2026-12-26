@@ -5,6 +5,7 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -70,6 +71,7 @@ type Watcher struct {
 	// Log takes a line per thing the watcher does.
 	Log io.Writer
 
+	// lastSource is the power source the last check acted on.
 	lastSource mac.Source
 	awayStreak int
 
@@ -78,7 +80,8 @@ type Watcher struct {
 	backStreak int
 
 	// gateways are the routers the last check found, for telling when the Mac
-	// joins a network; nil before a check that read them.
+	// joins a network; nil before a check that read them. Without the ones of a
+	// network whose switch failed, so the next check finds it joined again.
 	gateways []string
 
 	// interval is the config's watch.interval_seconds at the last check.
@@ -95,6 +98,13 @@ type Watcher struct {
 
 	// wakeAt is when the wake-up scheduled last is due.
 	wakeAt time.Time
+
+	// cancelDue is set while the pending wake-ups couldn't be cancelled.
+	cancelDue bool
+
+	// sleepDue is the profile that asked to sleep the closed Mac, until that
+	// succeeded; empty without one.
+	sleepDue string
 
 	lastDiffs string
 }
@@ -113,6 +123,8 @@ func (w *Watcher) Check(ctx context.Context) error {
 		w.cut = nil
 		w.unsaved = false
 		w.resumed = false
+		w.cancelDue = false
+		w.sleepDue = ""
 
 		return nil
 	}
@@ -126,9 +138,9 @@ func (w *Watcher) Check(ctx context.Context) error {
 	if w.cut != nil && w.cut.Profile != snap.Active.Profile {
 		w.logf("%s is active: the power cut in %s is over", snap.Active.Profile, w.cut.Profile)
 
-		if err := w.dropCut(ctx); err != nil {
-			return err
-		}
+		w.dropCut(ctx)
+	} else if w.cancelDue && w.cut == nil {
+		w.cancelWakeUps(ctx)
 	}
 
 	live := snap.Live
@@ -143,11 +155,16 @@ func (w *Watcher) Check(ctx context.Context) error {
 		return nil
 	}
 
-	changed := w.lastSource != live.Supply.Source
-	w.lastSource = live.Supply.Source
-
 	if w.cut != nil && !onBattery {
-		return w.powerBack(ctx, snap.Active)
+		w.lastSource = live.Supply.Source
+
+		err := w.powerBack(ctx, snap.Active)
+		if err != nil && p.PowerCut != nil {
+			// A closed Mac may sleep again before the next check tries again.
+			return errors.Join(err, w.keepWakeUp(ctx, p.PowerCut))
+		}
+
+		return err
 	}
 
 	if w.cut != nil && p.PowerCut == nil {
@@ -159,12 +176,23 @@ func (w *Watcher) Check(ctx context.Context) error {
 	// What this check changes itself isn't a difference to report.
 	var acted bool
 
-	if changed && p.LidClosed == config.LidClosedAwakeOnPower {
-		var slept bool
-		if acted, slept, err = w.followPower(ctx, live); slept || err != nil {
+	if p.LidClosed == config.LidClosedAwakeOnPower {
+		if acted, err = w.followPower(ctx, snap.Active.Profile, live); err != nil {
 			return err
 		}
+
+		live.Settings.DisableSleep = !onBattery
 	}
+
+	w.lastSource = live.Supply.Source
+
+	if w.sleepDue == snap.Active.Profile && onBattery && live.Lid.Closed && !live.Settings.DisableSleep {
+		w.logf("on battery with the lid closed: sleeping")
+
+		return w.sleepNow(ctx)
+	}
+
+	w.sleepDue = ""
 
 	adapters, err := w.Env.Adapters(ctx)
 	if err != nil {
@@ -182,12 +210,20 @@ func (w *Watcher) Check(ctx context.Context) error {
 		}
 	}
 
+	before := w.gateways
+
 	if n, err := w.joined(ctx, p.Network); err != nil || n != nil {
 		if err != nil {
 			return err
 		}
 
-		return w.switchTo(ctx, n.SwitchTo, "joined the network of router "+n.GatewayMAC, live, nil)
+		if err := w.switchTo(ctx, n.SwitchTo, "joined the network of router "+n.GatewayMAC, live, nil); err != nil {
+			w.gateways = before
+
+			return err
+		}
+
+		return nil
 	}
 
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
@@ -310,9 +346,9 @@ func (w *Watcher) resetStreaks() {
 func (w *Watcher) wall() time.Time { return w.Now().Round(0) }
 
 // followPower makes lid_closed: awake_on_power follow the power source, and
-// sleeps a Mac that went to battery with the lid closed. It reports whether it
-// changed disablesleep, and whether it put the Mac to sleep.
-func (w *Watcher) followPower(ctx context.Context, live mac.State) (bool, bool, error) {
+// asks to sleep a Mac that went to battery with the lid closed. It reports
+// whether it changed disablesleep.
+func (w *Watcher) followPower(ctx context.Context, name string, live mac.State) (bool, error) {
 	want := !live.Supply.OnBattery()
 	acted := live.Settings.DisableSleep != want
 
@@ -320,23 +356,33 @@ func (w *Watcher) followPower(ctx context.Context, live mac.State) (bool, bool, 
 		w.logf("on %s: disablesleep %s", live.Supply.Source, profile.OnOff(want))
 
 		if err := w.Env.Helper(ctx, "pmset", "-a", profile.DisableSleep, b2i(want)); err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
 
-	if live.Supply.OnBattery() && live.Lid.Closed {
-		w.logf("on battery with the lid closed: sleeping")
-
-		return acted, true, w.Env.Helper(ctx, "sleepnow")
+	if acted || w.lastSource != live.Supply.Source {
+		w.sleepDue = name
 	}
 
-	return acted, false, nil
+	return acted, nil
+}
+
+// sleepNow sleeps the Mac for the profile in sleepDue. While that fails, the
+// next checks try again, as long as the Mac is closed and on battery.
+func (w *Watcher) sleepNow(ctx context.Context) error {
+	if err := w.Env.Helper(ctx, "sleepnow"); err != nil {
+		return err
+	}
+
+	w.sleepDue = ""
+
+	return nil
 }
 
 // switchTo switches profiles, tells the user, and sleeps the Mac when its lid
-// is closed and the new profile lets it sleep that way.
+// is closed and the new profile lets it sleep that way. It only fails when the
+// switch did, and then the next check has to switch again.
 func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State, back *state.SwitchBack) error {
-	w.resetStreaks()
 	w.logf("switching to %s: %s", name, why)
 
 	settings, err := w.Env.Switch(ctx, name, back)
@@ -344,17 +390,17 @@ func (w *Watcher) switchTo(ctx context.Context, name, why string, live mac.State
 		return err
 	}
 
+	w.resetStreaks()
 	w.notify(ctx, fmt.Sprintf("Switched to %s: %s.", name, why))
-
-	// A failure must not keep a Mac in a bag awake; the next check tries again.
-	if err := w.dropCut(ctx); err != nil {
-		w.logf("%v", err)
-	}
+	w.dropCut(ctx)
 
 	if live.Lid.Closed && !settings.DisableSleep {
 		w.logf("the lid is closed and %s sleeps with it closed: sleeping", name)
 
-		return w.Env.Helper(ctx, "sleepnow")
+		w.sleepDue = name
+		if err := w.sleepNow(ctx); err != nil {
+			w.logf("%v", err)
+		}
 	}
 
 	return nil
@@ -416,9 +462,7 @@ func (w *Watcher) powerCut(ctx context.Context, name string, pc *config.PowerCut
 // scheduleWakeUp schedules the next wake-up of a power cut, instead of the one
 // before.
 func (w *Watcher) scheduleWakeUp(ctx context.Context, pc *config.PowerCut) error {
-	if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
-		return err
-	}
+	w.cancelWakeUps(ctx)
 
 	at := w.wall().Add(time.Duration(pc.WakeEveryMinutes) * time.Minute)
 
@@ -474,7 +518,9 @@ func (w *Watcher) powerBackWithoutProfile(ctx context.Context, active *state.Act
 		}
 	}
 
-	return w.dropCut(ctx)
+	w.dropCut(ctx)
+
+	return nil
 }
 
 // endCut ends a power cut. After one that slept the Mac, the profile is applied
@@ -489,26 +535,35 @@ func (w *Watcher) endCut(ctx context.Context, active *state.Active) error {
 		}
 	}
 
-	return w.dropCut(ctx)
+	w.dropCut(ctx)
+
+	return nil
 }
 
 // dropCut cancels the wake-ups of the power cut, if there is one, and forgets
 // it.
-func (w *Watcher) dropCut(ctx context.Context) error {
+func (w *Watcher) dropCut(ctx context.Context) {
 	if w.cut == nil {
-		return nil
+		return
 	}
 
 	if w.cut.Slept {
-		if err := w.Env.Helper(ctx, "wake-cancel"); err != nil {
-			return err
-		}
+		w.cancelWakeUps(ctx)
 	}
 
 	w.cut = nil
 	w.saveCut()
+}
 
-	return nil
+// cancelWakeUps cancels the pending wake-ups. A failure costs a wake-up too
+// many, which mustn't stop anything else: the next check tries again.
+func (w *Watcher) cancelWakeUps(ctx context.Context) {
+	err := w.Env.Helper(ctx, "wake-cancel")
+	if err != nil && !w.cancelDue {
+		w.logf("the pending wake-ups are still there: %v", err)
+	}
+
+	w.cancelDue = err != nil
 }
 
 // resume takes over the power cut a watcher before this one saved.

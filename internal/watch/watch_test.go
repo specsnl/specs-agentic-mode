@@ -39,8 +39,26 @@ type env struct {
 	cut              *state.PowerCut
 	loadErr, saveErr error
 
+	// failing are the helper calls and switches that fail, by how they start.
+	failing []string
+
 	// calls holds every helper call, switch and notification, in order.
 	calls []string
+}
+
+// call records a call, and fails it when it's one of failing.
+func (e *env) call(call string) error {
+	for _, f := range e.failing {
+		if strings.HasPrefix(call, f) {
+			e.calls = append(e.calls, "failed "+call)
+
+			return errors.New(call + " failed")
+		}
+	}
+
+	e.calls = append(e.calls, call)
+
+	return nil
 }
 
 func newEnv(t *testing.T, yaml, active string) *env {
@@ -114,14 +132,19 @@ func (e *env) Switch(_ context.Context, name string, back *state.SwitchBack) (ma
 		call += fmt.Sprintf(", back to %s after %s", back.To, back.Reason)
 	}
 
-	e.calls = append(e.calls, call)
+	if err := e.call(call); err != nil {
+		return mac.Settings{}, err
+	}
+
 	e.back = back
 
 	return e.apply(name), nil
 }
 
 func (e *env) Helper(_ context.Context, args ...string) error {
-	e.calls = append(e.calls, "helper "+strings.Join(args, " "))
+	if err := e.call("helper " + strings.Join(args, " ")); err != nil {
+		return err
+	}
 
 	if args[0] == "pmset" && args[2] == profile.DisableSleep {
 		e.live.Settings.DisableSleep = args[3] == "1"
@@ -159,6 +182,25 @@ func check(t *testing.T, w *watch.Watcher, e *env, want ...string) {
 	if err := w.Check(t.Context()); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
+
+	e.did(t, want)
+}
+
+// checkFails is check for one that returns an error.
+func checkFails(t *testing.T, w *watch.Watcher, e *env, want ...string) {
+	t.Helper()
+
+	e.calls = nil
+
+	if err := w.Check(t.Context()); err == nil {
+		t.Error("Check returned no error")
+	}
+
+	e.did(t, want)
+}
+
+func (e *env) did(t *testing.T, want []string) {
+	t.Helper()
 
 	if !reflect.DeepEqual(e.calls, want) && (len(e.calls) != 0 || len(want) != 0) {
 		t.Errorf("Check did\n  %q\nwant\n  %q", e.calls, want)
@@ -1093,6 +1135,222 @@ func TestAwakeOnPower(t *testing.T) {
 	e.live.Lid.Closed = true
 	e.live.Supply.Source = mac.Battery
 	check(t, w, e, "helper pmset -a disablesleep 0", "helper sleepnow")
+}
+
+// disablesleep follows the source at every check, not only when it changes.
+func TestAwakeOnPower_ChangedByHand(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Settings.DisableSleep = false
+	check(t, w, e, "helper pmset -a disablesleep 1")
+	check(t, w, e)
+}
+
+// To battery with the lid closed while the helper fails: the next check that
+// it works in turns lid-closed sleep on and sleeps the Mac.
+func TestRetry_AwakeOnPower(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Lid.Closed = true
+	e.failing = []string{"helper"}
+
+	checkFails(t, w, e, "failed helper pmset -a disablesleep 0")
+	checkFails(t, w, e, "failed helper pmset -a disablesleep 0")
+
+	e.failing = []string{"helper sleepnow"}
+
+	checkFails(t, w, e, "helper pmset -a disablesleep 0", "failed helper sleepnow")
+	checkFails(t, w, e, "failed helper sleepnow")
+
+	e.failing = nil
+
+	check(t, w, e, "helper sleepnow")
+
+	// Woken up without the lid opening: macOS decides.
+	check(t, w, e)
+}
+
+// The lid opened before the sleep could be tried again: somebody is there.
+func TestRetry_SleepUntilTheLidOpens(t *testing.T) {
+	e := newEnv(t, "", "hybrid")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Lid.Closed = true
+	e.failing = []string{"helper sleepnow"}
+
+	checkFails(t, w, e, "helper pmset -a disablesleep 0", "failed helper sleepnow")
+
+	e.failing = nil
+	e.live.Lid.Closed = false
+
+	check(t, w, e)
+
+	e.live.Lid.Closed = true
+
+	check(t, w, e)
+}
+
+func TestRetry_PowerBack(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+
+	c.advance(30 * time.Minute)
+
+	e.live.Supply.Source = mac.Power
+	e.failing = []string{"switch"}
+
+	// disablesleep is still off, so the Mac gets a wake-up in case it sleeps.
+	checkFails(t, w, e,
+		"failed switch server",
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 00:00:00",
+	)
+	checkFails(t, w, e, "failed switch server")
+
+	// A new watcher tries again too.
+	w = restarted(e, c)
+	e.failing = []string{"switch", "helper"}
+
+	checkFails(t, w, e,
+		"failed switch server",
+		"failed helper wake-cancel",
+		"failed helper wake-at 01/01/27 00:00:00",
+	)
+
+	e.failing = nil
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+
+	if !e.live.Settings.DisableSleep || e.cut != nil {
+		t.Errorf("disablesleep = %v, the saved cut = %+v", e.live.Settings.DisableSleep, e.cut)
+	}
+
+	check(t, w, e)
+}
+
+// The power gone again while the profile couldn't be applied: the same cut.
+func TestRetry_PowerBackAndGoneAgain(t *testing.T) {
+	e, w, _ := asleep(t, serverWithPowerCut)
+
+	e.live.Supply.Source = mac.Power
+	e.failing = []string{"switch"}
+
+	checkFails(t, w, e, "failed switch server")
+
+	e.live.Supply.Source = mac.Battery
+	e.failing = nil
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper sleepnow",
+	)
+}
+
+func TestRetry_Joined(t *testing.T) {
+	e := newEnv(t, laptopNetworks, "laptop")
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.gateways = []string{office}
+	e.failing = []string{"switch"}
+
+	checkFails(t, w, e, "failed switch hybrid")
+	checkFails(t, w, e, "failed switch hybrid")
+
+	e.failing = nil
+
+	check(t, w, e,
+		"switch hybrid",
+		"notify Switched to hybrid: joined the network of router "+office+".",
+	)
+	check(t, w, e)
+}
+
+// A failed switch doesn't start counting away_checks again.
+func TestRetry_Away(t *testing.T) {
+	e := newEnv(t, serverWithAdapter, "server")
+	e.live.Lid.Closed = true
+	w, _, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	e.adapters = nil
+
+	check(t, w, e)
+
+	e.failing = []string{"switch"}
+
+	checkFails(t, w, e, "failed switch laptop")
+
+	e.failing = []string{"helper sleepnow"}
+
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: on battery without its adapter: taken along.",
+		"failed helper sleepnow",
+	)
+
+	e.failing = nil
+
+	check(t, w, e, "helper sleepnow")
+	check(t, w, e)
+}
+
+// Wake-ups that can't be cancelled stop nothing, and are tried again.
+func TestRetry_CancelWakeUps(t *testing.T) {
+	e, w, _ := asleep(t, serverWithPowerCut)
+
+	e.apply("hybrid")
+	e.live.Supply.Source = mac.Power
+	e.failing = []string{"helper wake-cancel"}
+
+	check(t, w, e, "failed helper wake-cancel", "helper pmset -a disablesleep 1")
+	check(t, w, e, "failed helper wake-cancel")
+
+	e.failing = nil
+
+	check(t, w, e, "helper wake-cancel")
+	check(t, w, e)
+}
+
+// A power cut whose sleep fails half way goes on at the next check.
+func TestRetry_PowerCut(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(time.Hour)
+
+	// Without a wake-up it doesn't sleep.
+	e.failing = []string{"helper wake-at"}
+
+	checkFails(t, w, e, "helper wake-cancel", "failed helper wake-at 12/31/26 23:30:00")
+
+	e.failing = nil
+
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
 }
 
 // The watcher tells once when the live settings differ.
