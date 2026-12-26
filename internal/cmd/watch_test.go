@@ -162,6 +162,80 @@ func TestWatch_QuickReplug(t *testing.T) {
 	})
 }
 
+// A misspelled key while the watcher runs: one notification, the switches go on
+// with the last valid config, and the fix counts from the next check.
+func TestWatch_InvalidConfig(t *testing.T) {
+	h := newHarness(t)
+	h.installed("hybrid")
+	h.writeConfig("watch: { interval_seconds: 20 }\n")
+
+	notified := func() []string {
+		var messages []string
+
+		for _, c := range h.runner.Calls() {
+			if c.Command.Name == "/usr/bin/osascript" {
+				messages = append(messages, c.Command.Args[len(c.Command.Args)-1])
+			}
+		}
+
+		return messages
+	}
+
+	active := func() string {
+		a, _, err := h.store().LoadActive()
+		if err != nil {
+			t.Error(err)
+		}
+
+		return a.Profile
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		h.stream = func(ctx context.Context, _ infra.Command, _ func(string)) error {
+			time.Sleep(5 * time.Second)
+			h.writeConfig("profiles: { hybrid: { low_batery: null } }\n")
+			time.Sleep(time.Minute)
+
+			if got := notified(); len(got) != 1 || !strings.Contains(got[0], "last valid one") {
+				t.Errorf("notified %q, want the invalid config once", got)
+			}
+
+			h.mac.Set(func(st *mac.State) {
+				st.Supply.Source = mac.Battery
+				st.Supply.BatteryPercent = new(19)
+			})
+			time.Sleep(20 * time.Second)
+
+			if got := active(); got != "laptop" {
+				t.Errorf("active on a low battery = %s, want laptop", got)
+			}
+
+			h.writeConfig("profiles: { laptop: { low_battery: { min_battery_percent: 20, switch_to: server } } }\n")
+			time.Sleep(20 * time.Second)
+
+			if got := active(); got != "server" {
+				t.Errorf("active after the fix = %s, want server", got)
+			}
+
+			cancel()
+
+			return ctx.Err()
+		}
+
+		_, stderr, err := h.runContext(ctx, "watch")
+		if err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+
+		if n := strings.Count(stderr, "low_batery"); n != 1 {
+			t.Errorf("the error is in the log %d times, want 1:\n%s", n, stderr)
+		}
+	})
+}
+
 // Without an installation the watcher says where it looked, once.
 func TestWatch_NotInstalled(t *testing.T) {
 	h := newHarness(t)
@@ -365,7 +439,7 @@ func TestWatchEnv_SwitchBack(t *testing.T) {
 	root.SetContext(t.Context())
 
 	back := &state.SwitchBack{To: "server", Reason: state.ReasonAway}
-	if _, err := (watchEnv{d: d, cmd: root}).Switch(t.Context(), "laptop", back); err != nil {
+	if _, err := (watchEnv{d: d, cmd: root}).Switch(t.Context(), config.Default(), "laptop", back); err != nil {
 		t.Fatal(err)
 	}
 

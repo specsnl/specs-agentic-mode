@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
@@ -277,7 +278,7 @@ func TestWatchEnv_InvalidInstalled(t *testing.T) {
 	root.SetErr(&stderr)
 
 	for range 2 {
-		snap, err := (watchEnv{d: d, cmd: root}).Load(t.Context())
+		snap, err := (watchEnv{d: d, cmd: root}).Load(t.Context(), config.Default())
 		if err != nil || snap.Active == nil || snap.Active.Profile != "server" || len(snap.Diffs) != 0 {
 			t.Fatalf("Load = %+v, %v", snap, err)
 		}

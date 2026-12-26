@@ -68,6 +68,11 @@ func (d deps) load(ctx context.Context, cmd *cobra.Command) (*world, error) {
 		return nil, err
 	}
 
+	return d.loadWith(ctx, cmd, cfg)
+}
+
+// loadWith is load with a config read before.
+func (d deps) loadWith(ctx context.Context, cmd *cobra.Command, cfg config.Config) (*world, error) {
 	store, err := state.Open(d.env)
 	if err != nil {
 		return nil, err

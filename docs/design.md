@@ -200,6 +200,15 @@ sleep. That last one is saved before `disablesleep` goes off and the file is rem
 so a watcher that starts at any point in between finishes the cut. The watcher itself works from memory: a file it
 can't write is logged and tried again, and one it can't read counts as a cut that slept the Mac.
 
+The watcher keeps the last valid config in memory, and a check and its switches work from that one, so a mistake in the
+file never stops `low_battery` or `power_cut`. It notifies and logs once per error, told apart by its text, and again
+when an error comes back after a fix. The config isn't in the state directory: a copy there could be from another
+version of sam, or long out of date. So a watcher that starts with an invalid config notifies too, and switches nothing
+until it's fixed. It only ends a power cut from before its start on power, with the settings saved in `state.Active`, so
+a closed Mac doesn't stay able to sleep. Only a valid config can tell that the active profile is gone from it, which
+notifies once as well. A Mac whose live state can't be read is another matter: that check fails, and the next one tries
+again.
+
 Everything the watcher remembers changes after the action succeeded, not before: the power cut, the routers it saw, the
 count for `away_checks` and the sleep it owes a closed Mac. So a check after a failed helper call or switch finds the
 same reason and tries again, and only a switch that succeeded notifies.
@@ -293,6 +302,7 @@ a preflight instead.
 | A launchd agent, not a daemon                               | It runs as the user, reads the user's config, and reaches root only through the helper  |
 | One annotated example, tested against the defaults          | `config init --full` and the docs show it, and a test keeps it equal to `Default()`     |
 | The watcher exits when its binary was replaced              | An upgrade takes effect without the user knowing about the launchd agent                |
+| The watcher goes on with the last valid config              | A typo must not stop `low_battery` or `power_cut`                                       |
 | Sign and notarize, not strip the quarantine in the cask     | Only a notarized binary passes Gatekeeper, and stripping the quarantine skips its check |
 
 ## CLI

@@ -22,6 +22,15 @@ A switch without a `switch_to` goes to `fallback_profile`, `laptop` by default. 
 The watcher reads the config at every check, so a changed `watch` section counts from the next check without a
 restart. A shorter interval switches sooner, but runs `pmset`, `ioreg` and `ifconfig` more often.
 
+A config the watcher can't use, for example with a misspelled key, doesn't stop the switches. The watcher goes on with
+the last valid one, and shows one notification per new error. `sam status` and `watch.log` show the error, and the
+check after you fix it uses the new config. A watcher that starts with such a config, at login or after an upgrade,
+has no last valid one: it notifies you, and switches nothing until the config is fixed. It only ends a power cut from
+before its start, once the power is back.
+
+When the config no longer has the active profile, the watcher notifies you once, and switches nothing until the profile
+is back or you `sam use` another one.
+
 Checks count for `away_checks` only when they are `interval_seconds` apart, however many power events there are in
 between. So with the default of 2, a Mac taken along switches within a minute, and a dock you unplug and plug back in
 within 30 seconds doesn't switch. With `away_checks: 1`, a Mac caught on battery while you replug it can switch.
