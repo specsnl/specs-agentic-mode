@@ -2,6 +2,7 @@ package cmd_test
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -97,6 +98,27 @@ func TestVersion_ReleaseBuildsThePushedTag(t *testing.T) {
 
 	if !strings.Contains(string(content), want) {
 		t.Errorf("release.yml lacks %q; a tag on an already-released commit could be built as the other tag", want)
+	}
+}
+
+// The release job holds the signing secrets, and a tag of an action can be moved
+// to other code.
+func TestVersion_ReleasePinsItsActionsByCommit(t *testing.T) {
+	content, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("read release.yml: %v", err)
+	}
+
+	uses := regexp.MustCompile(`(?m)^\s*(?:- )?uses:.*$`).FindAllString(string(content), -1)
+	if len(uses) == 0 {
+		t.Fatal("release.yml uses no actions; does this test still find them?")
+	}
+
+	pinned := regexp.MustCompile(`@[0-9a-f]{40} # v\d+\.\d+\.\d+$`)
+	for _, line := range uses {
+		if !pinned.MatchString(line) {
+			t.Errorf("release.yml has %q; want a commit hash with its version, as in `@<hash> # v1.2.3`", strings.TrimSpace(line))
+		}
 	}
 }
 
