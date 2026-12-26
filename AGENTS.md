@@ -117,7 +117,7 @@ Rulesets.
   nothing, since the terminal already sent it SIGINT; after anything else it sends SIGTERM.
 - **Anything else a test has to replace goes into `deps`** in `root.go`: the environment, a clock, the helper's
   path. `NewRootCmd` passes the real ones. The harness gives each test its own `HOME` and a fake Mac
-  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `networksetup`, `ifconfig` and `scutil`;
+  (`mactest.Mac`) that answers `pmset`, `ioreg`, `launchctl`, `sysctl`, `networksetup`, `ifconfig` and `scutil`;
   the harness itself answers `ps` with the watcher that launchd runs.
 - **The Herdr mod is tested outside Herdr**, in `herdr/test/`, so nothing of it is copied into Herdr with the mod. The
   tests load `main.js` with stubs for the `herdr`, `gpui-kit` and `gpui-base` modules, and `FakeHerdr` in `fake.mjs`
@@ -167,7 +167,7 @@ specs-agentic-mode/
     ├── config/      # finds, merges and validates specs-agentic-mode.yml and its profiles
     ├── helper/      # the root helper (helper.sh, embedded), its sudoers rule and install scripts
     ├── launchd/     # the watcher's launchd agent and its log
-    ├── mac/         # reads the live state: pmset, ioreg, launchctl, the network adapters and routers, and their parsers
+    ├── mac/         # reads the live state: pmset, ioreg, launchctl, sysctl, the network adapters and routers, and their parsers
     │   └── mactest/     # a fake Mac that answers those programs, for the tests
     ├── profile/     # the expected state per profile, and the differences
     ├── state/       # the state directory: the base, the active profile, the power cut and the locks

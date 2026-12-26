@@ -136,6 +136,46 @@ func TestReader_ReadIdle(t *testing.T) {
 	}
 }
 
+func TestReader_ReadBootSession(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		out     []byte
+		err     error
+		want    string
+		wantErr error
+	}{
+		{name: "uuid", out: fixture(t, "sysctl-bootsession.txt"), want: "00000000-0000-4000-8000-000000000001"},
+		{name: "empty", out: []byte("\n"), wantErr: mac.ErrParse},
+		{name: "something else", out: []byte("{ sec = 1, usec = 2 }\n"), wantErr: mac.ErrParse},
+		{name: "failed", err: errFailed, wantErr: errFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			const why = "sysctl: unknown oid 'kern.bootsessionuuid'"
+
+			runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+				if got := c.Command.String(); got != "/usr/sbin/sysctl -n kern.bootsessionuuid" {
+					t.Errorf("ran %s", got)
+				}
+
+				if tt.err != nil {
+					_, _ = io.WriteString(c.Command.Stderr, why+"\n")
+				}
+
+				return tt.out, tt.err
+			}}
+
+			got, err := mac.Reader{Runner: runner}.ReadBootSession(t.Context())
+			if got != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("ReadBootSession = %q, %v; want %q, %v", got, err, tt.want, tt.wantErr)
+			}
+
+			if tt.err != nil && !strings.Contains(err.Error(), why) {
+				t.Errorf("ReadBootSession = %v; want an error with %q", err, why)
+			}
+		})
+	}
+}
+
 var errFailed = errors.New("failed")
 
 // Read runs the programs by absolute path, and needs no root.

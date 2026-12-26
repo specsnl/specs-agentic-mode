@@ -335,6 +335,38 @@ func (r Reader) ReadIdle(ctx context.Context) (time.Duration, error) {
 	return ParseIdle(out)
 }
 
+// Sysctl is sysctl, by absolute path.
+const Sysctl = "/usr/sbin/sysctl"
+
+// BootSessionKey is the UUID the kernel makes at every start of the Mac. It
+// stays the same while the Mac sleeps or its clock is set; kern.boottime moves
+// with the clock.
+const BootSessionKey = "kern.bootsessionuuid"
+
+var uuid = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+
+// ParseBootSession parses `sysctl -n kern.bootsessionuuid`.
+func ParseBootSession(out []byte) (string, error) {
+	id := strings.TrimSpace(string(out))
+	if !uuid.MatchString(id) {
+		return "", fmt.Errorf("sysctl %s: %w: %q", BootSessionKey, ErrParse, id)
+	}
+
+	return id, nil
+}
+
+// ReadBootSession returns the UUID of this start of the Mac.
+func (r Reader) ReadBootSession(ctx context.Context) (string, error) {
+	var stderr bytes.Buffer
+
+	out, err := r.Runner.Output(ctx, infra.Command{Name: Sysctl, Args: []string{"-n", BootSessionKey}, Stderr: &stderr})
+	if err != nil {
+		return "", fmt.Errorf("read which start of the Mac this is: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	return ParseBootSession(out)
+}
+
 // Ifconfig is ifconfig, by absolute path.
 const Ifconfig = "/sbin/ifconfig"
 

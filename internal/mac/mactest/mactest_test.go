@@ -67,6 +67,15 @@ func TestMac_Idle(t *testing.T) {
 	}
 }
 
+func TestMac_BootSession(t *testing.T) {
+	m := mactest.New()
+
+	got, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadBootSession(t.Context())
+	if err != nil || got != m.BootSession {
+		t.Errorf("ReadBootSession = %q, %v; want %q", got, err, m.BootSession)
+	}
+}
+
 func TestMac_Gateways(t *testing.T) {
 	m := mactest.New()
 	m.Gateways = []mac.Gateway{{IP: "192.0.2.1", Device: "en0", MAC: "00:00:5e:00:53:01"}}

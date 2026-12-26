@@ -43,6 +43,11 @@ type env struct {
 	idleErr   error
 	idleReads int
 
+	// boot is this start of the Mac, and bootErr fails reading it.
+	boot      string
+	bootErr   error
+	bootReads int
+
 	// cut is the saved power cut; loadErr and saveErr fail reading and saving
 	// it.
 	cut              *state.PowerCut
@@ -78,7 +83,7 @@ func newEnv(t *testing.T, yaml, active string) *env {
 		t.Fatal(err)
 	}
 
-	e := &env{t: t, cfg: cfg, base: mactest.Laptop().Settings, live: mactest.Laptop(), adapters: []string{adapter}}
+	e := &env{t: t, cfg: cfg, base: mactest.Laptop().Settings, live: mactest.Laptop(), adapters: []string{adapter}, boot: "first"}
 	e.apply(active)
 	e.calls = nil
 
@@ -154,6 +159,16 @@ func (e *env) DropSwitchBack(back state.SwitchBack) error {
 }
 
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
+
+func (e *env) BootSession(context.Context) (string, error) {
+	e.bootReads++
+
+	if e.bootErr != nil {
+		return "", e.bootErr
+	}
+
+	return e.boot, nil
+}
 
 func (e *env) Idle(context.Context) (time.Duration, error) {
 	e.idleReads++
@@ -1060,6 +1075,186 @@ func TestPowerCut_RestartBeforeSleeping(t *testing.T) {
 
 	if e.cut != nil {
 		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+}
+
+const cutStarted = "notify Power cut: running on battery for up to 60 minutes."
+
+// cutBeforeReboot is a power cut that hasn't slept the Mac, with its lid
+// closed, and a new watcher on the same Mac a day later.
+func cutBeforeReboot(t *testing.T) (*env, *watch.Watcher, *clock, *bytes.Buffer) {
+	t.Helper()
+
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, cutStarted)
+
+	c.advance(24 * time.Hour)
+
+	var log bytes.Buffer
+
+	return e, &watch.Watcher{Env: e, Now: c.Now, Log: &log}, c, &log
+}
+
+const dropped = "dropping the power cut in server since 2026-12-31 22:00:00: the Mac was started again, and it hadn't slept in it"
+
+// The time the Mac was off doesn't count: a new cut starts, with the full
+// max_minutes, which another restart of only the watcher continues.
+func TestPowerCut_RebootOnBattery(t *testing.T) {
+	e, w, c, log := cutBeforeReboot(t)
+	e.boot = "second"
+
+	check(t, w, e, cutStarted)
+	logged(t, log, dropped, 1)
+
+	if want := (&state.PowerCut{Profile: "server", Since: c.now, BootSession: "second"}); !reflect.DeepEqual(e.cut, want) {
+		t.Errorf("saved %+v, want %+v", e.cut, want)
+	}
+
+	c.advance(59 * time.Minute)
+	check(t, w, e)
+
+	w = restarted(e, c)
+	check(t, w, e)
+
+	c.advance(time.Minute)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+}
+
+// Started again on power, or in another profile, there is nothing left of it.
+func TestPowerCut_RebootWithoutAPowerCut(t *testing.T) {
+	for name, change := range map[string]func(e *env){
+		"on power":            func(e *env) { e.live.Supply.Source = mac.Power },
+		"in another profile":  func(e *env) { e.apply("laptop") },
+		"without its adapter": func(e *env) { e.adapters = nil },
+		"power_cut off":       func(e *env) { e.cfg.Profiles["server"].PowerCut = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, w, _, log := cutBeforeReboot(t)
+			e.boot = "second"
+			change(e)
+
+			check(t, w, e)
+			logged(t, log, dropped, 1)
+			logged(t, log, "the power is back", 0)
+
+			if e.cut != nil {
+				t.Errorf("the power cut is still saved: %+v", e.cut)
+			}
+		})
+	}
+}
+
+// A cut that slept the Mac is finished after a reboot, whatever there is now:
+// its wake-ups and disablesleep are still there.
+func TestPowerCut_RebootAfterSleeping(t *testing.T) {
+	back := []string{"switch server", "helper wake-cancel", "notify The power is back: server again."}
+
+	for _, tt := range []struct {
+		name   string
+		change func(e *env)
+		want   []string
+	}{
+		{"on power", func(e *env) { e.live.Supply.Source = mac.Power }, back},
+		{"on battery", func(*env) {}, []string{
+			"helper wake-cancel", "helper wake-at 01/01/27 23:30:00", "helper sleepnow",
+		}},
+		{"in another profile", func(e *env) { e.apply("laptop") }, []string{"helper wake-cancel"}},
+		{"unreadable", func(e *env) {
+			e.live.Supply.Source = mac.Power
+			e.loadErr = errors.New("unexpected end of JSON input")
+		}, back},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e, _, c := asleep(t, serverWithPowerCut)
+			e.boot = "second"
+			tt.change(e)
+
+			c.advance(24 * time.Hour)
+			check(t, restarted(e, c), e, tt.want...)
+		})
+	}
+}
+
+// Without knowing whether the Mac was started again the cut goes on from its
+// saved start, and the log says why once.
+func TestPowerCut_RebootUnknown(t *testing.T) {
+	slept := []string{
+		"helper wake-cancel",
+		"helper wake-at 01/01/27 22:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	}
+
+	t.Run("now", func(t *testing.T) {
+		e, w, _, log := cutBeforeReboot(t)
+		e.boot, e.bootErr = "second", errors.New("sysctl failed")
+
+		check(t, w, e, slept...)
+		logged(t, log, "a power cut goes on after a reboot too: sysctl failed", 1)
+		logged(t, log, "dropping the power cut", 0)
+	})
+
+	t.Run("not saved", func(t *testing.T) {
+		e, w, _, log := cutBeforeReboot(t)
+		e.boot, e.cut.BootSession = "second", ""
+
+		check(t, w, e, slept...)
+		logged(t, log, "the saved power cut doesn't say which start of the Mac it's from: going on with it", 1)
+	})
+}
+
+// A start of the Mac that can't be read when the cut begins is saved as soon as
+// it can be, and then not read again.
+func TestPowerCut_BootSessionLater(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.bootErr = errors.New("sysctl failed")
+	w, c, log := newWatcher(e)
+
+	check(t, w, e)
+
+	if e.bootReads != 0 {
+		t.Errorf("read the start of the Mac %d times without a power cut", e.bootReads)
+	}
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, cutStarted)
+
+	if e.bootReads != 1 {
+		t.Errorf("read the start of the Mac %d times in one check", e.bootReads)
+	}
+
+	check(t, w, e)
+	logged(t, log, "sysctl failed", 1)
+
+	if e.cut == nil || e.cut.BootSession != "" {
+		t.Errorf("saved %+v, want a cut without a start of the Mac", e.cut)
+	}
+
+	since := e.cut.Since
+	e.bootErr = nil
+
+	c.advance(time.Minute)
+	check(t, w, e)
+
+	reads := e.bootReads
+
+	check(t, w, e)
+
+	if e.bootReads != reads {
+		t.Error("read the start of the Mac again")
+	}
+
+	if want := (&state.PowerCut{Profile: "server", Since: since, BootSession: "first"}); !reflect.DeepEqual(e.cut, want) {
+		t.Errorf("saved %+v, want %+v", e.cut, want)
 	}
 }
 
