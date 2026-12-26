@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/helper"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
@@ -180,9 +179,9 @@ func (d deps) switchTo(cmd *cobra.Command, w *world, name string, p *config.Prof
 		return nil, err
 	}
 
-	// The Mac is switched by now, so a settings file sam can't edit is a
-	// warning: the difference check keeps reporting it.
-	changes, err := claude.Switch(w.claudeSettings, w.store, w.claudeWant(p.Claude))
+	// The Mac is switched by now, so a file of Claude Code's that sam can't
+	// read or edit is a warning: the difference check keeps reporting it.
+	changes, err := w.switchClaude(p.Claude)
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the Claude Code plugins are unchanged: %v\n", err)
 	} else if len(changes) > 0 {

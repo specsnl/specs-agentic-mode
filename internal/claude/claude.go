@@ -100,7 +100,9 @@ func SettingsPath(dir string) string { return filepath.Join(dir, "settings.json"
 // Installed returns the ids of the plugins installed in Claude Code's config
 // directory dir, from plugins/installed_plugins.json; none when it's missing.
 func Installed(dir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "plugins", "installed_plugins.json"))
+	path := filepath.Join(dir, "plugins", "installed_plugins.json")
+
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -114,7 +116,7 @@ func Installed(dir string) ([]string, error) {
 	}
 
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("read the installed Claude Code plugins: %w", err)
+		return nil, fmt.Errorf("read the installed Claude Code plugins: %s: %w", path, err)
 	}
 
 	return slices.Sorted(maps.Keys(file.Plugins)), nil

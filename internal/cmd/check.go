@@ -51,6 +51,10 @@ type world struct {
 
 	// claudeErr is a settings file sam can't read: reported, and left alone.
 	claudeErr error
+
+	// pluginsErr is a list of installed plugins sam can't read: reported, and
+	// the plugins are left alone, since a bare name can't be resolved.
+	pluginsErr error
 }
 
 // installed reports whether install has saved the base.
@@ -111,9 +115,7 @@ func (d deps) loadClaude(w *world) error {
 
 	w.claudeSettings = claude.SettingsPath(dir)
 
-	if w.plugins, err = claude.Installed(dir); err != nil {
-		return err
-	}
+	w.plugins, w.pluginsErr = claude.Installed(dir)
 
 	if w.claudeRec, err = claude.LoadRecord(w.store); err != nil {
 		return err
@@ -127,11 +129,33 @@ func (d deps) loadClaude(w *world) error {
 // claudeWant is the plugin entries the profile's plugins ask for.
 func (w *world) claudeWant(c config.Claude) claude.Plugins { return claude.Resolve(c, w.plugins) }
 
+// switchClaude sets the plugins for a profile, and returns the changes.
+func (w *world) switchClaude(c config.Claude) (claude.Changes, error) {
+	if w.pluginsErr != nil {
+		return nil, w.pluginsErr
+	}
+
+	return claude.Switch(w.claudeSettings, w.store, w.claudeWant(c))
+}
+
+// claudeWarnings are Claude Code's files that sam can't read.
+func (w *world) claudeWarnings() []error {
+	var errs []error
+
+	for _, err := range []error{w.claudeErr, w.pluginsErr} {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errs
+}
+
 // claudeDifference is the plugin entries that differ from what the active
 // profile set: changed by hand, or removed. It only looks at the plugins the
 // profile sets, so it never differs from the base.
 func (w *world) claudeDifference() *profile.Difference {
-	if w.active == nil || w.claudeErr != nil {
+	if w.active == nil || w.claudeErr != nil || w.pluginsErr != nil {
 		return nil
 	}
 
@@ -209,8 +233,8 @@ func (d deps) warnDifferences(cmd *cobra.Command) {
 
 	printDifferences(cmd, w.diffs)
 
-	if w.claudeErr != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w.claudeErr)
+	for _, err := range w.claudeWarnings() {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", err)
 	}
 }
 
