@@ -73,11 +73,11 @@ type Watcher struct {
 
 	// lastSource is the power source the last check acted on.
 	lastSource mac.Source
-	awayStreak int
 
-	// backStreak counts the checks that found the Mac on power with its
-	// adapter, for switching back after away.
-	backStreak int
+	// awayStreak counts the checks that found the Mac on battery without its
+	// adapter, and backStreak the ones that found it on power with it again,
+	// for switching back after away.
+	awayStreak, backStreak streak
 
 	// gateways are the routers the last check found, for telling when the Mac
 	// joins a network; nil before a check that read them. Without the ones of a
@@ -107,6 +107,24 @@ type Watcher struct {
 	sleepDue string
 
 	lastDiffs string
+}
+
+// streak counts checks in a row that found the same.
+type streak struct {
+	count int
+	last  time.Time
+}
+
+// add counts a check at now, unless it comes within gap of the last one that
+// counted: a power event brings checks closer together than interval_seconds,
+// and those say nothing about the Mac a while later.
+func (s *streak) add(now time.Time, gap time.Duration) int {
+	if s.count == 0 || now.Sub(s.last) >= gap {
+		s.count++
+		s.last = now
+	}
+
+	return s.count
 }
 
 // Check looks at the Mac once and does what the active profile asks.
@@ -227,14 +245,13 @@ func (w *Watcher) Check(ctx context.Context) error {
 	}
 
 	if a := p.Away; a != nil && a.AdapterMAC != "" && onBattery && !slices.Contains(adapters, a.AdapterMAC) {
-		w.awayStreak++
-		if w.awayStreak >= snap.Config.Watch.AwayChecks {
+		if w.awayStreak.add(w.Now(), snap.Config.Watch.Interval()) >= snap.Config.Watch.AwayChecks {
 			back := switchBack(a.SwitchBack, snap.Active.Profile, state.ReasonAway)
 
 			return w.switchTo(ctx, a.SwitchTo, "on battery without its adapter: taken along", live, back)
 		}
 	} else {
-		w.awayStreak = 0
+		w.awayStreak = streak{}
 	}
 
 	if lb := p.LowBattery; lb != nil && onBattery && below(live.Supply, lb.MinBatteryPercent) {
@@ -271,10 +288,10 @@ func (w *Watcher) Interval() time.Duration {
 
 // reasonGone reports whether the reason for an automatic switch is gone: the
 // Mac is on power, and after away it has its adapter again, at
-// watch.away_checks checks in a row.
+// watch.away_checks checks in a row, watch.interval_seconds apart.
 func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBattery bool, adapters []string) bool {
 	if onBattery {
-		w.backStreak = 0
+		w.backStreak = streak{}
 
 		return false
 	}
@@ -285,14 +302,12 @@ func (w *Watcher) reasonGone(cfg config.Config, back *state.SwitchBack, onBatter
 
 	from, ok := cfg.Profiles[back.To]
 	if !ok || from.Away == nil || !slices.Contains(adapters, from.Away.AdapterMAC) {
-		w.backStreak = 0
+		w.backStreak = streak{}
 
 		return false
 	}
 
-	w.backStreak++
-
-	return w.backStreak >= cfg.Watch.AwayChecks
+	return w.backStreak.add(w.Now(), cfg.Watch.Interval()) >= cfg.Watch.AwayChecks
 }
 
 // joined returns the first of networks whose router wasn't there at the last
@@ -337,8 +352,8 @@ func switchBack(on bool, from, reason string) *state.SwitchBack {
 }
 
 func (w *Watcher) resetStreaks() {
-	w.awayStreak = 0
-	w.backStreak = 0
+	w.awayStreak = streak{}
+	w.backStreak = streak{}
 }
 
 // wall is the time without Go's monotonic reading, which may stand still while
