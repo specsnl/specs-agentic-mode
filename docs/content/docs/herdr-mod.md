@@ -19,8 +19,10 @@ A bar at the bottom of the window:
 - **A mark when Claude Code sessions still run with the plugins from before a switch**: `sam: laptop · ↻ 1`, in dim
   text. They keep the plugins they started with until `/reload-plugins` or a restart; hover the mark, or open the
   menu, for the full sentence. It only shows after a switch that changed the Claude Code plugins, so not for profiles
-  that leave them to your own settings, and it only counts sessions on this Mac. The mod finds when each Claude
-  agent's session started from its process, so it can't tell a session that ran `/reload-plugins`.
+  that leave them to your own settings, and it only counts sessions on this Mac. Using the active profile again after
+  changing its plugins in the config counts as such a switch, unless it happened while Herdr was closed; a session
+  started shortly before it can be missed. The mod finds when each Claude agent's session started from
+  its process, so it can't tell a session that ran `/reload-plugins`.
 - The first warning of `sam status`, such as a missing `adapter_mac`.
 - **The machine you're looking at**, when the focused terminal runs on another machine added to Herdr (`hc machine
   add`): `mcmac: server`, next to this Mac's own profile, with the same dot and the same warning when its settings

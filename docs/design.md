@@ -172,6 +172,11 @@ processes.
 A session only counts as stale when the switch changed `claude_plugins`: the mod keeps the `since` and
 `claude_plugins` it last saw in Herdr's shared state, which survives a restart, and marks when they changed. A
 profile it sees for the first time counts as a change when it sets plugins at all.
+Re-applying the active profile keeps its `since`, so when only `claude_plugins` changed, the mod takes the time itself:
+the end of a `use` it ran, or else the last time it saw the old plugins, up to 30 seconds before the change, or longer
+when the window was hidden. So a session that already has the new plugins is never marked, and one started in between,
+before the change, is missed. After a restart the mod doesn't know when they changed, so it marks nothing for such a
+change.
 The menu hands a switch to the bar as the `agentic-mode.use-<profile>` command, as the palette does: Herdr cancels a
 closed popup's tasks, so a switch run from the menu would never refresh the bar.
 The timer doesn't read the state during a switch, and what a read that started before one finds is dropped: the bar
