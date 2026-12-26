@@ -1446,6 +1446,32 @@ func TestNetwork_Unknown(t *testing.T) {
 	}
 }
 
+// Taken along on a low battery: low_battery doesn't wait for away_checks, so
+// it goes first unless one check is enough. config.Validate counts on it when it
+// looks for circles.
+func TestLowBattery_AndAway(t *testing.T) {
+	for checks, want := range map[int]string{1: "server", 2: "laptop"} {
+		t.Run(fmt.Sprint(checks), func(t *testing.T) {
+			e := newEnv(t, fmt.Sprintf("watch: { away_checks: %d }\nprofiles:\n  office:\n"+
+				"    away: { adapter_mac: %q, switch_to: server }\n"+
+				"    low_battery: { min_battery_percent: 50, switch_to: laptop }\n", checks, adapter), "office")
+			w, _, _ := newWatcher(e)
+
+			e.live.Supply.Source = mac.Battery
+			e.live.Supply.BatteryPercent = new(49)
+			e.adapters = nil
+
+			if err := w.Check(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if e.active != want {
+				t.Errorf("active = %s, want %s", e.active, want)
+			}
+		})
+	}
+}
+
 // A switch without a switch_to goes to fallback_profile.
 func TestLowBattery_ToTheFallback(t *testing.T) {
 	e := newEnv(t, "fallback_profile: hybrid\nprofiles:\n  office:\n    low_battery: { min_battery_percent: 50 }\n", "office")
