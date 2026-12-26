@@ -224,6 +224,11 @@ runs `status --json` there through Herdr's `exec`, apart from the local read, so
 this Mac's profile. It never switches another machine: `use` recognises SSH by `SSH_CONNECTION`, which a program that
 Herdr's core starts there may not have, so the check that keeps a switch from cutting off the connection may not work.
 
+`task mod:install` copies the mod into Herdr's folder. It doesn't link it, since the mod rewrites the palette in its own
+`mod.json`; the mod does that again after an update. The task checks the mod first, so a broken one is never installed,
+and then syncs the folder instead of replacing it: a file that is gone from the repository goes, while Herdr never finds
+the mod missing, which can make it fall back to its default layout. Neither task edits layouts, which are the user's.
+
 ## The alias
 
 The Homebrew cask links the binary twice, as `specs-agentic-mode` and `sam`. The `completion` command registers both

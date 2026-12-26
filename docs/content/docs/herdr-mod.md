@@ -55,19 +55,49 @@ They switch this Mac only. Switch another machine from a terminal on it.
 ## Install
 
 The mod is in the repository, in [`herdr/agentic-mode/`](https://github.com/specsnl/specs-agentic-mode/tree/main/herdr/agentic-mode).
-Copy that folder into Herdr's mods under the same name, since the palette commands use it, and check it:
+Install it from a checkout, with [Task](https://taskfile.dev):
 
 ```sh
 git clone https://github.com/specsnl/specs-agentic-mode
-cp -R specs-agentic-mode/herdr/agentic-mode ~/.config/herdr-app/mods/agentic-mode
-herdr-app check ~/.config/herdr-app/mods/agentic-mode
+cd specs-agentic-mode
+task mod:install
 ```
 
-Herdr docks it at the bottom of the shown layout the first time it sees the folder. It needs `specs-agentic-mode` on
-the `PATH` of your login shell, as Homebrew puts it.
+This checks the mod and copies it to `mods/agentic-mode` in Herdr's folder, `~/.config/herdr-app` or
+`$HERDR_APP_HOME`. It installs nothing when the mod is broken.
+
+Herdr docks the bar at the bottom of the shown layout the first time it sees the mod. After that the layout decides: when
+you deleted the bar from it, installing again doesn't bring it back. Then add this block to the `children` of a column in
+your layout, in `~/.config/herdr-app/layouts/`:
+
+```json
+{ "id": "agentic-mode", "type": "block", "size": { "px": 26 }, "content": { "mod": "agentic-mode" } }
+```
+
+The mod needs `specs-agentic-mode` on the `PATH` of your login shell, as Homebrew puts it.
 
 To show another machine, that machine needs `specs-agentic-mode` on the `PATH` of its login shell too.
 
 The mod runs programs: `specs-agentic-mode`, `hc get` and `ps`, and it writes its own `mod.json`. It reads no other
 files. The only thing it runs on another machine is `specs-agentic-mode status --json`, through Herdr's own
 connection; it reaches no other network.
+
+## Update
+
+```sh
+git pull
+task mod:install
+```
+
+This makes the installed mod the same as the one in the checkout. Herdr reloads it right away, without a restart, also
+when nothing changed. If the new version doesn't load, the old one keeps running and `herdr-app status` shows why.
+
+## Remove
+
+```sh
+task mod:remove
+```
+
+This removes `mods/agentic-mode` from Herdr's folder and nothing else. The bar's block stays in your layout: delete the
+one with `"mod": "agentic-mode"` there, or leave it when you'll install the mod again. If you gave the menu a key, it's
+still in `keys.json`.
