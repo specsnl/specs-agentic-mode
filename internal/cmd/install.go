@@ -104,6 +104,10 @@ those variables.`,
 				}
 			}
 
+			if err := d.checkWatcher(cmd, w.store); err != nil {
+				return err
+			}
+
 			fmt.Fprintln(out, "Done. `sam status` shows the settings; `sam use <profile>` switches.")
 
 			return nil

@@ -2,8 +2,12 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,8 +43,15 @@ type harness struct {
 	// exe is the running binary.
 	exe string
 
-	// watching is the watcher's agent loaded in launchd.
+	// watching is the watcher's agent loaded in launchd, and its process.
 	watching bool
+
+	// version is the version the watcher that launchd starts writes in its lock
+	// file; empty is this one.
+	version string
+
+	// processes are lines ps shows besides launchd and the watcher.
+	processes []string
 
 	// stream fakes pmset -g pslog; nil blocks until the context ends.
 	stream func(ctx context.Context, c infra.Command, line func(string)) error
@@ -73,8 +84,12 @@ func newHarness(t *testing.T) *harness {
 // test's helper path, and answers launchctl.
 func (h *harness) root(c infratest.Call) ([]byte, error) {
 	args := c.Command.Args
-	if c.Command.Name == mac.Launchctl {
+
+	switch c.Command.Name {
+	case mac.Launchctl:
 		return nil, h.launchctl(args[0])
+	case mac.PS:
+		return h.ps(), nil
 	}
 
 	if c.Command.Name != "/usr/bin/sudo" || len(args) < 3 || args[0] != "/bin/sh" {
@@ -106,9 +121,34 @@ func (h *harness) launchctl(subcommand string) error {
 		h.watching = false
 	case "bootstrap":
 		h.watching = true
+		h.writeOwner()
 	}
 
 	return nil
+}
+
+// watcherPID is the process launchd starts as the watcher.
+const watcherPID = 924
+
+// ps lists launchd, the watcher when it runs, and h.processes.
+func (h *harness) ps() []byte {
+	lines := []string{"    1     0 launchd          /sbin/launchd"}
+
+	if h.watching {
+		lines = append(lines, fmt.Sprintf("%5d   501 specs-agentic-mo /opt/homebrew/bin/specs-agentic-mode watch", watcherPID))
+	}
+
+	return []byte(strings.Join(append(lines, h.processes...), "\n") + "\n")
+}
+
+// writeOwner writes the lock file as the watcher that launchd started does.
+func (h *harness) writeOwner() {
+	data := fmt.Appendf(nil, `{"pid":%d,"version":%q}`, watcherPID, cmp.Or(h.version, Version))
+
+	err := os.WriteFile(h.store().Path(state.WatcherFile), data, 0o600)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.t.Error(err)
+	}
 }
 
 // sudoCalls returns the scripts run as root through sudo, which may ask for
@@ -186,6 +226,7 @@ func (h *harness) installed(name string) {
 	}
 
 	h.watching = true
+	h.writeOwner()
 
 	exp := profile.Expect(base, p.Settings(), h.mac.State().Supply.Source)
 	h.mac.Set(func(st *mac.State) { st.Settings = exp.Settings })

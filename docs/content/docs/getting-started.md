@@ -36,6 +36,7 @@ Run it as your own user; `sudo` asks for your password once. It:
    `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR` of your shell, so run `sam install` again after
    changing one of them.
 4. Makes `fallback_profile` (`laptop` by default) the active profile.
+5. Checks that the watcher runs, and warns when it doesn't after a few seconds, or when it isn't the only one.
 
 `sam install` refuses when the Mac already looks like a server: idle sleep and lid-closed sleep both off. The base
 has to be the Mac's own settings, so set them back first. It never overwrites a saved base, so you can run it again.
@@ -48,7 +49,7 @@ sam status
 ```
 
 The watcher notices the new version and restarts itself after two checks, within about a minute; `watch.log` has the
-version it runs. Run `sam install` again:
+version it runs. Until then `sam status` warns that the watcher runs another version. Run `sam install` again:
 
 - when `sam status` says the helper is older than this sam;
 - once after an upgrade from 0.1, whose watcher doesn't restart itself.
@@ -93,6 +94,8 @@ launchd agent, its log in `~/Library/Logs/specs-agentic-mode` and the state. It 
 
 It stops the watcher first. When something fails after that, a wrong password for example, sam starts the watcher
 again; run `sam uninstall` again to finish.
+
+It only stops the watcher that `sam install` started. When another one still runs, it warns with its process ID.
 
 It refuses, and changes nothing, over SSH when the base has SSH off (`--force` skips this), when the helper it
 needs to restore the base is missing, and when it can't read Claude Code's `settings.json` to put the plugins back.

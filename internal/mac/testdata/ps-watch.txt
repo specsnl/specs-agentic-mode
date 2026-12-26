@@ -1,0 +1,16 @@
+    1     0 launchd          /sbin/launchd
+  351     0 logd             /usr/libexec/logd
+  378     0 watchdogd        /usr/libexec/watchdogd
+ 1200   501 specs-agentic-mo /Users/me/my tools/specs-agentic-mode --debug watch
+  924   501 specs-agentic-mo /opt/homebrew/bin/sam watch
+ 1300   502 sam              sam watch
+ 1401   501 specs-agentic-mo /opt/homebrew/bin/sam use watch
+ 1402   501 specs-agentic-mo sam status --json
+ 1403   501 bash             /bin/sh /Users/me/bin/sam watch
+ 1404   501 vim              vim /Users/me/notes/sam watch
+ 1405   501 grep             grep sam watch
+ 1406   501 zsh              /bin/zsh -c sam watch
+ 1407     0 sudo             sudo sam watch
+ 1408   501 python3.13       /opt/homebrew/bin/python3 /opt/homebrew/bin/sam watch
+ 1409   501 tail             tail -f /Users/me/Library/Logs/specs-agentic-mode/watch.log
+ 1410   501 Google Chrome He /Applications/Google Chrome.app/Contents/Google Chrome Helper --type=renderer sam watch

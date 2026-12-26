@@ -60,6 +60,12 @@
     "version": 2,
     "embedded": 2
   },
+  "watcher": {
+    "running": true,
+    "pid": 924,
+    "version": "dev",
+    "others": []
+  },
   "automatic_switches": {
     "away": null,
     "power_cut": null,

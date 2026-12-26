@@ -187,6 +187,8 @@ func (d deps) uninstall(cmd *cobra.Command, installed int) error {
 
 	fmt.Fprintf(out, "Removed the helper, the sudoers rule, the launchd agent, %s and %s.\n", w.store.Dir, logs)
 
+	d.warnWatchersLeft(cmd, w.store)
+
 	return nil
 }
 

@@ -199,7 +199,7 @@ func (h *harness) failBootstrap(works func(try int) bool) *int {
 
 		*tries++
 		if works(*tries) {
-			return nil, nil
+			return handle(c)
 		}
 
 		_, _ = io.WriteString(c.Command.Stderr, "Bootstrap failed: 5: Input/output error\n")

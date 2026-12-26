@@ -27,8 +27,8 @@ func newStatusCmd(d deps) *cobra.Command {
 		Short: "Show the active profile and where the live settings differ from it",
 		Long: `Show the active profile, the live power settings per power source, lid-closed
 sleep, SSH, the power source and battery, the router of the network the Mac is
-on, the root helper and the automatic switches, and where the live settings differ from what the active profile
-expects.
+on, the root helper, the watcher and the automatic switches, and where the live
+settings differ from what the active profile expects.
 
 With --json the same goes to stdout as JSON, differences included.`,
 		Args:        cobra.NoArgs,
@@ -52,6 +52,9 @@ With --json the same goes to stdout as JSON, differences included.`,
 			if st.Gateways == nil {
 				st.Gateways = []mac.Gateway{}
 			}
+
+			watchers, err := d.findWatchers(cmd, w.store)
+			st.addWatchers(watchers, err)
 
 			if asJSON, _ := cmd.Flags().GetBool(flagJSON); asJSON {
 				printDifferences(cmd, w.diffs)
@@ -119,6 +122,9 @@ type status struct {
 	Base *mac.Settings `json:"base"`
 
 	Helper statusHelper `json:"helper"`
+
+	// Watcher is nil when the processes can't be read.
+	Watcher *statusWatcher `json:"watcher"`
 
 	// Switches are the active profile's automatic switches.
 	Switches statusSwitches `json:"automatic_switches"`
@@ -219,6 +225,7 @@ func writeStatus(out io.Writer, st status) {
 	fmt.Fprintf(tw, "SSH:\t%s\n", profile.OnOff(st.Settings.SSH))
 	fmt.Fprintf(tw, "Claude plugins:\t%s\n", claudeLine(st.ClaudePlugins))
 	fmt.Fprintf(tw, "Helper:\t%s\n", helperLine(st.Helper))
+	fmt.Fprintf(tw, "Watcher:\t%s\n", watcherLine(st.Watcher))
 	tw.Flush() //nolint:errcheck,gosec // as fmt.Fprint
 
 	fmt.Fprintln(out)
