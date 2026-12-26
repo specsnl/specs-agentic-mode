@@ -3,6 +3,7 @@ package watch_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -19,17 +20,24 @@ import (
 
 const adapter = "aa:bb:cc:dd:ee:ff"
 
-// env is a fake Mac with a profile applied.
+// env is a fake Mac with a profile applied; applied is that profile once it's
+// gone from the config.
 type env struct {
 	t *testing.T
 
 	cfg      config.Config
 	base     mac.Settings
 	active   string
+	applied  *config.Profile
 	back     *state.SwitchBack
 	live     mac.State
 	adapters []string
 	gateways []string
+
+	// cut is the saved power cut; loadErr and saveErr fail reading and saving
+	// it.
+	cut              *state.PowerCut
+	loadErr, saveErr error
 
 	// calls holds every helper call, switch and notification, in order.
 	calls []string
@@ -58,13 +66,42 @@ func (e *env) apply(name string) mac.Settings {
 }
 
 func (e *env) Load(context.Context) (watch.Snapshot, error) {
-	p := e.cfg.Profiles[e.active]
-	a := &state.Active{Profile: e.active, Hash: p.Hash(), Applied: p.Settings(), SwitchBack: e.back}
+	p, applied := e.cfg.Profiles[e.active], e.applied
+	if p != nil {
+		applied = p
+	}
+
+	a := &state.Active{Profile: e.active, Hash: applied.Hash(), Applied: applied.Settings(), SwitchBack: e.back}
 
 	return watch.Snapshot{
 		Config: e.cfg, Active: a, Live: e.live,
 		Diffs: profile.Compare(e.live, e.base, a, p),
 	}, nil
+}
+
+func (e *env) LoadPowerCut() (*state.PowerCut, error) {
+	if e.loadErr != nil || e.cut == nil {
+		return nil, e.loadErr
+	}
+
+	c := *e.cut
+
+	return &c, nil
+}
+
+func (e *env) SavePowerCut(c *state.PowerCut) error {
+	if e.saveErr != nil {
+		return e.saveErr
+	}
+
+	e.cut = nil
+
+	if c != nil {
+		saved := *c
+		e.cut = &saved
+	}
+
+	return nil
 }
 
 func (e *env) Adapters(context.Context) ([]string, error) { return e.adapters, nil }
@@ -558,6 +595,234 @@ func TestPowerCut_TurnedOff(t *testing.T) {
 	}
 
 	check(t, w, e)
+}
+
+// restarted is a new watcher on the same Mac and the same clock.
+func restarted(e *env, c *clock) *watch.Watcher {
+	return &watch.Watcher{Env: e, Now: c.Now}
+}
+
+// The watcher restarts while the Mac sleeps in a power cut, and the power is
+// back before it runs again.
+func TestPowerCut_RestartPowerBack(t *testing.T) {
+	e, _, c := asleep(t, serverWithPowerCut)
+
+	c.advance(10 * time.Minute)
+
+	e.live.Supply.Source = mac.Power
+	w := restarted(e, c)
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+
+	if !e.live.Settings.DisableSleep {
+		t.Error("disablesleep is not back on")
+	}
+
+	if e.cut != nil {
+		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+
+	check(t, w, e)
+	check(t, restarted(e, c), e)
+}
+
+// Still on battery, the new watcher counts from the start of the cut, without
+// telling about it again.
+func TestPowerCut_RestartOnBattery(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(59 * time.Minute)
+
+	w = restarted(e, c)
+
+	check(t, w, e)
+
+	c.advance(time.Minute)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+
+	// And again while it sleeps, now with the lid open: awake, with a wake-up.
+	c.advance(time.Minute)
+
+	e.live.Lid.Closed = false
+	w = restarted(e, c)
+
+	check(t, w, e, "helper wake-cancel", "helper wake-at 12/31/26 23:31:00")
+	check(t, w, e)
+
+	e.live.Lid.Closed = true
+
+	check(t, restarted(e, c), e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:31:00",
+		"helper sleepnow",
+	)
+}
+
+// The power back before the Mac slept: a new watcher has nothing to undo.
+func TestPowerCut_RestartBeforeSleeping(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, restarted(e, c), e)
+
+	if e.cut != nil {
+		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+}
+
+// Another profile was picked while no watcher ran.
+func TestPowerCut_RestartInAnotherProfile(t *testing.T) {
+	for _, source := range []mac.Source{mac.Battery, mac.Power} {
+		t.Run(string(source), func(t *testing.T) {
+			e, _, c := asleep(t, serverWithPowerCut)
+
+			e.live.Supply.Source = source
+			e.apply("laptop")
+
+			w := restarted(e, c)
+
+			check(t, w, e, "helper wake-cancel")
+			check(t, w, e)
+
+			if e.cut != nil {
+				t.Errorf("the power cut is still saved: %+v", e.cut)
+			}
+		})
+	}
+}
+
+// The profile of the cut is gone from the config: it can't be applied again,
+// but the Mac mustn't be left able to sleep.
+func TestPowerCut_ProfileGone(t *testing.T) {
+	e, _, c := asleep(t, serverWithPowerCut)
+	server := e.cfg.Profiles["server"]
+	e.applied = server
+	delete(e.cfg.Profiles, "server")
+
+	w := restarted(e, c)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e, "helper pmset -a disablesleep 1", "helper wake-cancel")
+	check(t, w, e)
+
+	if e.cut != nil {
+		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+}
+
+// A file that can't be read may be of a cut that slept the Mac.
+func TestPowerCut_Unreadable(t *testing.T) {
+	e, _, c := asleep(t, serverWithPowerCut)
+	e.loadErr = errors.New("unexpected end of JSON input")
+
+	e.live.Supply.Source = mac.Power
+	w := restarted(e, c)
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+	check(t, w, e)
+
+	if e.cut != nil {
+		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+}
+
+// A state directory that can't be written: the watcher works from memory, logs
+// it once, and saves the cut as soon as it can.
+func TestPowerCut_Unwritable(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	e.saveErr = errors.New("no space left on device")
+	w, c, log := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+	check(t, w, e)
+
+	c.advance(time.Hour)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/31/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
+
+	if n := strings.Count(log.String(), "no space left on device"); n != 1 {
+		t.Errorf("logged the failure %d times:\n%s", n, log)
+	}
+
+	e.saveErr = nil
+	e.live.Lid.Closed = false
+
+	check(t, w, e)
+
+	if e.cut == nil || !e.cut.Slept {
+		t.Errorf("saved %+v, want the cut that slept the Mac", e.cut)
+	}
+
+	// A cut that is over but couldn't be removed goes at a later check.
+	e.saveErr = errors.New("no space left on device")
+	e.live.Supply.Source = mac.Power
+
+	check(t, w, e,
+		"switch server",
+		"helper wake-cancel",
+		"notify The power is back: server again.",
+	)
+
+	e.saveErr = nil
+
+	check(t, w, e)
+
+	if e.cut != nil {
+		t.Errorf("the power cut is still saved: %+v", e.cut)
+	}
+}
+
+// A clock set back during a cut doesn't stretch it.
+func TestPowerCut_ClockSetBack(t *testing.T) {
+	e := newEnv(t, serverWithPowerCut, "server")
+	e.live.Lid.Closed = true
+	w, c, _ := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	c.advance(-24 * time.Hour)
+	check(t, w, e)
+
+	c.advance(time.Hour)
+	check(t, w, e,
+		"helper wake-cancel",
+		"helper wake-at 12/30/26 23:30:00",
+		"helper pmset -a disablesleep 0",
+		"helper sleepnow",
+	)
 }
 
 func TestLowBattery(t *testing.T) {

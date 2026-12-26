@@ -114,6 +114,9 @@ A `sam use` of another profile ends the power cut: the watcher cancels the wake-
 profile. Taking the Mac along ends it too: without its adapter, `away` switches as usual, also after the Mac slept.
 Turning `power_cut` off in the config applies the profile again without it.
 
+The watcher saves the power cut in the state directory, so it survives a restart of the watcher, a logout or a reboot:
+the next one goes on with the same `max_minutes`, or ends the power cut when the power is back by then.
+
 A scheduled wake-up with the lid closed can be a short background wake in which the watcher doesn't get to run. If
 your Mac doesn't come back from a power cut that way, use Wake for network access as well: `womp`, on by default on
 power, lets another device at home wake the Mac once the router is back, for instance with a Wake-on-LAN packet
