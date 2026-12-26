@@ -181,3 +181,19 @@ installed from. See [Claude Code plugins]({{< ref "claude-code-plugins.md" >}}).
 Besides unknown keys, sam rejects a profile name that isn't lowercase letters, digits and dashes starting with a
 letter, a `fallback_profile` or `switch_to` that isn't a profile, a switch that would go to its own profile, a plugin id in both lists, an invalid MAC address,
 and minutes, seconds, check counts or percentages out of range. It reports every problem at once.
+
+It also rejects `away` and `low_battery` switches that go in a circle, directly or over more profiles, with the names
+of the profiles:
+
+```yaml
+profiles:
+  hybrid:
+    low_battery: { min_battery_percent: 20, switch_to: laptop }
+  laptop:
+    low_battery: { min_battery_percent: 10, switch_to: hybrid } # below 10%, back and forth at every check
+```
+
+Different percentages don't help: below the lowest one, every `low_battery` in the circle switches. A chain that ends
+in a profile without a switch is fine. So is a circle with an `away` without `adapter_mac`, which never switches, or
+one that would need the battery both below and above a percentage. `network` switches can go in both directions, since
+they only switch on joining a network.

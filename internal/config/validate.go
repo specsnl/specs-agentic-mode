@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 var (
@@ -27,8 +28,8 @@ const (
 )
 
 // Validate checks what the decoder can't: names, values out of range, and
-// profiles that point at profiles that don't exist. It reports every problem,
-// not only the first.
+// profiles that point at profiles that don't exist, or at each other in a
+// circle. It reports every problem, not only the first.
 func (c Config) Validate() error {
 	var errs []error
 
@@ -85,11 +86,124 @@ func (c Config) Validate() error {
 		c.validateSwitches(name, p, at, fail)
 	}
 
+	for _, circle := range c.circles() {
+		fail("the automatic switches go in a circle: %s", circle)
+	}
+
 	if len(errs) == 0 {
 		return nil
 	}
 
 	return fmt.Errorf("%w: %w", ErrInvalid, errors.Join(errs...))
+}
+
+// situation is a Mac on battery that stays as it is, as the watcher finds it at
+// check after check.
+type situation struct {
+	batteryPercent int
+	adapters       []string
+}
+
+// circles returns the circles of away and low_battery switches that repeat for
+// as long as the Mac is in one situation, like "a (away), b (low_battery) and
+// back to a". A network only switches on joining it, so it repeats nothing.
+func (c Config) circles() []string {
+	var found []string
+
+	for _, s := range c.situations() {
+		for _, start := range c.Names() {
+			if circle := c.circle(start, s); circle != "" && !slices.Contains(found, circle) {
+				found = append(found, circle)
+			}
+		}
+	}
+
+	return found
+}
+
+// situations are the ones in which another set of switches can be due: the
+// battery flat or just not below a min_battery_percent, with none, one or all of
+// the adapters there.
+func (c Config) situations() []situation {
+	percents := []int{0}
+	adapters := [][]string{nil}
+
+	var all []string
+
+	for _, name := range c.Names() {
+		p := c.Profiles[name]
+
+		if p.LowBattery != nil && !slices.Contains(percents, p.LowBattery.MinBatteryPercent) {
+			percents = append(percents, p.LowBattery.MinBatteryPercent)
+		}
+
+		if p.Away != nil && p.Away.AdapterMAC != "" && !slices.Contains(all, p.Away.AdapterMAC) {
+			all = append(all, p.Away.AdapterMAC)
+			adapters = append(adapters, []string{p.Away.AdapterMAC})
+		}
+	}
+
+	adapters = append(adapters, all)
+
+	var situations []situation
+
+	for _, percent := range percents {
+		for _, there := range adapters {
+			situations = append(situations, situation{batteryPercent: percent, adapters: there})
+		}
+	}
+
+	return situations
+}
+
+// circle follows the switches from start, and returns the circle they make, or
+// "" when they end, or go round without coming back to start. It starts at the
+// circle's first name, so each one is found once.
+func (c Config) circle(start string, s situation) string {
+	var steps []string
+
+	for name := start; ; {
+		key, to := c.switches(name, s)
+		if to == "" || to < start || len(steps) == len(c.Profiles) {
+			return ""
+		}
+
+		steps = append(steps, name+" ("+key+")")
+
+		if to == start {
+			return strings.Join(steps, ", ") + " and back to " + start
+		}
+
+		name = to
+	}
+}
+
+// switches returns the switch the watcher makes from a profile in a situation,
+// and where it goes; "" without one, or with one that validateSwitches rejects.
+func (c Config) switches(name string, s situation) (key, to string) {
+	p := c.Profiles[name]
+	away := p.Away != nil && p.Away.AdapterMAC != "" && !slices.Contains(s.adapters, p.Away.AdapterMAC)
+	low := p.LowBattery != nil && s.batteryPercent < p.LowBattery.MinBatteryPercent
+
+	switch {
+	// low_battery doesn't wait for away_checks, which start again after a switch.
+	case low && (!away || c.Watch.AwayChecks > 1):
+		key, to = "low_battery", p.LowBattery.SwitchTo
+	case away:
+		key, to = "away", p.Away.SwitchTo
+	default:
+		return "", ""
+	}
+
+	if to == "" {
+		to = c.FallbackProfile
+	}
+
+	if _, ok := c.Profiles[to]; !ok || to == name {
+		return "", ""
+	}
+
+	return key, to
 }
 
 func (c Config) validatePlugins(p *Profile, at func(string) string, fail func(string, ...any)) {

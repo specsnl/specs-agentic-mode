@@ -213,6 +213,14 @@ Everything the watcher remembers changes after the action succeeded, not before:
 count for `away_checks` and the sleep it owes a closed Mac. So a check after a failed helper call or switch finds the
 same reason and tries again, and only a switch that succeeded notifies.
 
+`away` and `low_battery` depend on how the Mac is now, so switches that lead back to their own profile would go round at
+every check. `config.Validate` rejects them. In one situation (the battery, and the adapters that are there) a profile
+has at most one switch to make: `low_battery` before `away`, unless `away_checks` is 1, because the count starts again
+after a switch. So it follows the switches from every profile, in every situation that makes a difference: the battery
+flat or at each `min_battery_percent`, with none, one or all of the adapters there. That finds circles of both kinds
+mixed, and leaves alone the ones that never have all their switches due at once. It doesn't try some of three or more
+adapters together: a Mac has the one of the place it's at.
+
 Without `adapter_mac`, any time on battery counts as a power cut, and `away` does nothing. An automatic switch is
 like `sam use --force`: nobody is there to keep a change made by hand. With `switch_back: true`, `away` and
 `low_battery` save where they switched from in `state.Active`, and the watcher switches back once the reason is gone:

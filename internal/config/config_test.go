@@ -353,6 +353,180 @@ func TestParse_InvalidValues(t *testing.T) {
 	}
 }
 
+// Automatic switches that repeat for as long as the Mac stays on battery as it
+// is are an error, once per circle; the ones that end somewhere aren't.
+func TestValidate_Circles(t *testing.T) {
+	const (
+		x = `adapter_mac: "aa:bb:cc:dd:ee:01"`
+		y = `adapter_mac: "aa:bb:cc:dd:ee:02"`
+	)
+
+	profiles := func(lines ...string) string { return "profiles:\n  " + strings.Join(lines, "\n  ") + "\n" }
+
+	for _, tt := range []struct {
+		name, yaml string
+		want       []string
+	}{
+		{
+			"low_battery",
+			profiles(
+				"a: { low_battery: { min_battery_percent: 50, switch_to: b } }",
+				"b: { low_battery: { min_battery_percent: 50, switch_to: a } }",
+			),
+			[]string{"a (low_battery), b (low_battery) and back to a"},
+		},
+		{
+			"low_battery at different percentages, with a default profile",
+			profiles("laptop: { low_battery: { min_battery_percent: 1, switch_to: hybrid } }"),
+			[]string{"hybrid (low_battery), laptop (low_battery) and back to hybrid"},
+		},
+		{
+			"low_battery through the fallback",
+			"fallback_profile: b\n" + profiles(
+				"a: { low_battery: { min_battery_percent: 50 } }",
+				"b: { low_battery: { min_battery_percent: 20, switch_to: a } }",
+			),
+			[]string{"a (low_battery), b (low_battery) and back to a"},
+		},
+		{
+			"low_battery over three profiles, and one that leads there",
+			profiles(
+				"a: { low_battery: { min_battery_percent: 50, switch_to: c } }",
+				"b: { low_battery: { min_battery_percent: 40, switch_to: a } }",
+				"c: { low_battery: { min_battery_percent: 30, switch_to: b } }",
+				"d: { low_battery: { min_battery_percent: 60, switch_to: c } }",
+			),
+			[]string{"a (low_battery), c (low_battery), b (low_battery) and back to a"},
+		},
+		{
+			"two circles",
+			profiles(
+				"a: { low_battery: { min_battery_percent: 50, switch_to: b } }",
+				"b: { low_battery: { min_battery_percent: 50, switch_to: a } }",
+				"c: { low_battery: { min_battery_percent: 50, switch_to: d } }",
+				"d: { low_battery: { min_battery_percent: 50, switch_to: c } }",
+			),
+			[]string{
+				"a (low_battery), b (low_battery) and back to a",
+				"c (low_battery), d (low_battery) and back to c",
+			},
+		},
+		{
+			"low_battery at home, with one away_checks",
+			"watch: { away_checks: 1 }\n" + profiles(
+				"a: { away: { "+x+" }, low_battery: { min_battery_percent: 50, switch_to: b } }",
+				"b: { away: { "+y+" }, low_battery: { min_battery_percent: 50, switch_to: a } }",
+			),
+			[]string{"a (low_battery), b (low_battery) and back to a"},
+		},
+		{
+			"away",
+			profiles("a: { away: { "+x+", switch_to: b } }", "b: { away: { "+y+", switch_to: a } }"),
+			[]string{"a (away), b (away) and back to a"},
+		},
+		{
+			"away through the fallback, over three profiles",
+			"fallback_profile: a\n" + profiles(
+				"a: { away: { "+x+", switch_to: b } }",
+				"b: { away: { "+x+", switch_to: c } }",
+				"c: { away: { "+x+" } }",
+			),
+			[]string{"a (away), b (away), c (away) and back to a"},
+		},
+		{
+			"away, on a battery too full for a low_battery that ends",
+			profiles(
+				"a: { away: { "+x+", switch_to: b }, low_battery: { min_battery_percent: 20, switch_to: laptop } }",
+				"b: { away: { "+x+", switch_to: a } }",
+			),
+			[]string{"a (away), b (away) and back to a"},
+		},
+		{
+			"away without an adapter_mac",
+			profiles("a: { away: { "+x+", switch_to: b } }", "b: { away: { switch_to: a } }"),
+			nil,
+		},
+		{
+			"away and low_battery",
+			profiles(
+				"a: { away: { "+x+", switch_to: b } }",
+				"b: { low_battery: { min_battery_percent: 20, switch_to: a } }",
+			),
+			[]string{"a (away), b (low_battery) and back to a"},
+		},
+		{
+			// a goes to laptop below 50%, and b stays from 30%.
+			"away and low_battery, never on the same battery",
+			profiles(
+				"a: { away: { "+x+", switch_to: b }, low_battery: { min_battery_percent: 50, switch_to: laptop } }",
+				"b: { low_battery: { min_battery_percent: 30, switch_to: a } }",
+			),
+			nil,
+		},
+		{
+			"away and low_battery, with away first",
+			"watch: { away_checks: 1 }\n" + profiles(
+				"a: { away: { "+x+", switch_to: b }, low_battery: { min_battery_percent: 50, switch_to: laptop } }",
+				"b: { low_battery: { min_battery_percent: 30, switch_to: a } }",
+			),
+			[]string{"a (away), b (low_battery) and back to a"},
+		},
+		{
+			// a needs the adapter to get to its low_battery, and b needs it gone.
+			"away and low_battery, never with the same adapter",
+			"watch: { away_checks: 1 }\n" + profiles(
+				"a: { away: { "+x+" }, low_battery: { min_battery_percent: 50, switch_to: b } }",
+				"b: { away: { "+x+", switch_to: a } }",
+			),
+			nil,
+		},
+		{
+			"away and low_battery, with one of two adapters",
+			"watch: { away_checks: 1 }\n" + profiles(
+				"a: { away: { "+x+" }, low_battery: { min_battery_percent: 50, switch_to: b } }",
+				"b: { away: { "+y+", switch_to: a } }",
+			),
+			[]string{"a (low_battery), b (away) and back to a"},
+		},
+		{
+			"chains that end",
+			profiles(
+				"server: { away: { "+x+" }, low_battery: { min_battery_percent: 10, switch_to: hybrid } }",
+				"a: { away: { "+y+", switch_to: server }, low_battery: { min_battery_percent: 50, switch_to: server } }",
+			),
+			nil,
+		},
+		{
+			"networks in both directions",
+			profiles(
+				`hybrid: { network: [{ gateway_mac: "00:00:5e:00:53:01", switch_to: laptop }] }`,
+				`laptop: { network: [{ gateway_mac: "00:00:5e:00:53:02", switch_to: hybrid }] }`,
+			),
+			nil,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := config.Parse([]byte(tt.yaml))
+
+			var got []string
+
+			if err != nil {
+				if !errors.Is(err, config.ErrInvalid) {
+					t.Errorf("Parse = %v, want ErrInvalid", err)
+				}
+
+				for line := range strings.Lines(strings.TrimPrefix(err.Error(), "invalid config: ")) {
+					got = append(got, strings.TrimSpace(strings.TrimPrefix(line, "the automatic switches go in a circle: ")))
+				}
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("circles = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // Every problem is reported, not only the first.
 func TestValidate_ReportsEveryProblem(t *testing.T) {
 	_, err := config.Parse([]byte("fallback_profile: x\nprofiles:\n  laptop:\n    idle_sleep: y\n"))
