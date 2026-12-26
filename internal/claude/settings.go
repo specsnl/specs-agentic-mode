@@ -22,11 +22,11 @@ const enabledPlugins = "enabledPlugins"
 var ErrSettings = errors.New("the Claude Code settings aren't valid JSON")
 
 // ReadSettings returns the enabledPlugins entries in the settings file at
-// path that are on or off; none when there is no file.
-func ReadSettings(path string) (Plugins, error) {
+// path; none when there is no file.
+func ReadSettings(path string) (Entries, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Plugins{}, nil
+		return Entries{}, nil
 	}
 
 	if err != nil {
@@ -38,13 +38,9 @@ func ReadSettings(path string) (Plugins, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
-	live := Plugins{}
-
+	live := Entries{}
 	for _, e := range doc.entries {
-		var v bool
-		if json.Unmarshal(e.value, &v) == nil {
-			live[e.id] = v
-		}
+		live[e.id] = e.value
 	}
 
 	return live, nil
@@ -226,7 +222,7 @@ func edit(data []byte, changes Changes) ([]byte, error) {
 		case !change:
 			entries = append(entries, e)
 		case v != nil:
-			entries = append(entries, pluginEntry{id: e.id, value: literal(*v)})
+			entries = append(entries, pluginEntry{id: e.id, value: v})
 		}
 	}
 
@@ -237,7 +233,7 @@ func edit(data []byte, changes Changes) ([]byte, error) {
 
 	for _, id := range slices.Sorted(maps.Keys(changes)) {
 		if v := changes[id]; v != nil && !have[id] {
-			entries = append(entries, pluginEntry{id: id, value: literal(*v)})
+			entries = append(entries, pluginEntry{id: id, value: v})
 		}
 	}
 

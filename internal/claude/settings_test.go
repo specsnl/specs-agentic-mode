@@ -1,6 +1,7 @@
 package claude_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -134,7 +135,7 @@ func TestApply_Symlink(t *testing.T) {
 		t.Errorf("the link is no link any more: %v", err)
 	}
 
-	if live, err := claude.ReadSettings(target); err != nil || live["crit@one"] {
+	if live, err := claude.ReadSettings(target); err != nil || string(live["crit@one"]) != "false" {
 		t.Errorf("the target = %v, %v", live, err)
 	}
 }
@@ -172,8 +173,38 @@ func TestReadSettings(t *testing.T) {
 	}
 
 	live, err := claude.ReadSettings(path)
-	if want := (claude.Plugins{"review@one": true, "crit@one": true}); err != nil || !reflect.DeepEqual(live, want) {
+	if want := (claude.Entries{
+		"review@one": on(), "crit@one": on(), "broken@one": json.RawMessage(`"yes"`),
+	}); err != nil || !reflect.DeepEqual(live, want) {
 		t.Errorf("ReadSettings = %v, %v; want %v", live, err, want)
+	}
+}
+
+// Any value comes back byte for byte: a list over several lines, characters
+// that encoding would escape, and null, which isn't the same as no entry.
+func TestSwitch_RoundTripRaw(t *testing.T) {
+	for _, value := range []string{
+		"[\n      \"^1.0.0\",\n      \">=2 <3 & é\"\n    ]", `["^1.0.0"]`, `{"b": 1.0, "a": [ ]}`, `"true"`, "null", "1e2",
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "settings.json")
+		store := state.Store{Dir: filepath.Join(dir, "state")}
+		file := "{\n  \"enabledPlugins\": {\n    \"crit@one\": " + value + ",\n    \"other@one\": true\n  }\n}\n"
+
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Off, on, and back: the record is read and written again in between.
+		for _, want := range []claude.Plugins{{"crit@one": false}, {"crit@one": true}, nil} {
+			if _, err := claude.Switch(path, store, want); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if data, _ := os.ReadFile(path); string(data) != file {
+			t.Errorf("the file after the round trip =\n%s\nwant\n%s", data, file)
+		}
 	}
 }
 

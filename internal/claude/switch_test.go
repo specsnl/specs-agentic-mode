@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,33 +16,28 @@ const crit = "crit@one"
 
 // switchFiles writes a settings file with these entries, and returns its path
 // and a state directory.
-func switchFiles(t *testing.T, user Plugins) (string, state.Store) {
+func switchFiles(t *testing.T, user Entries) (string, state.Store) {
 	t.Helper()
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude", "settings.json")
 
-	changes := Changes{}
-	for id := range user {
-		changes[id] = value(user, id)
-	}
-
-	if err := Apply(path, changes); err != nil {
+	if err := Apply(path, Changes(user)); err != nil {
 		t.Fatal(err)
 	}
 
 	return path, state.Store{Dir: filepath.Join(dir, "state")}
 }
 
-func live(t *testing.T, path string) Plugins {
+func live(t *testing.T, path string) Entries {
 	t.Helper()
 
-	p, err := ReadSettings(path)
+	e, err := ReadSettings(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return p
+	return e
 }
 
 // readOnly makes files in dir impossible to write until the function it
@@ -89,14 +85,15 @@ func killed(t *testing.T, path string, store state.Store, want Plugins, after bo
 // Whatever two profiles want, and wherever a switch from the one to the other
 // is killed, the user's own entry is back once a profile leaves it alone.
 func TestSwitch_Killed(t *testing.T) {
-	entries := []Plugins{{}, {crit: true}, {crit: false}}
+	profiles := []Plugins{{}, {crit: true}, {crit: false}}
+	users := []Entries{{}, {crit: literal(true)}, {crit: literal(false)}, {crit: json.RawMessage(`["^1.0.0"]`)}}
 
-	for _, user := range entries {
-		for _, from := range entries {
-			for _, to := range entries {
-				for _, next := range entries {
+	for _, user := range users {
+		for _, from := range profiles {
+			for _, to := range profiles {
+				for _, next := range profiles {
 					for _, after := range []bool{false, true} {
-						t.Run(fmt.Sprintf("user %s, from %s to %s, then %s, after %v", user, from, to, next, after), func(t *testing.T) {
+						t.Run(fmt.Sprintf("user %s, from %s to %s, then %s, after %v", Changes(user), from, to, next, after), func(t *testing.T) {
 							path, store := switchFiles(t, user)
 
 							if _, err := Switch(path, store, from); err != nil {
@@ -112,13 +109,13 @@ func TestSwitch_Killed(t *testing.T) {
 								t.Fatal(err)
 							}
 
-							want := next
+							want := next.Entries()
 							if len(next) == 0 {
 								want = user
 							}
 
 							if got := live(t, path); !reflect.DeepEqual(got, want) {
-								t.Errorf("entries = %s, want %s", got, want)
+								t.Errorf("entries = %s, want %s", Changes(got), Changes(want))
 							}
 
 							if _, err := Switch(path, store, nil); err != nil {
@@ -126,7 +123,7 @@ func TestSwitch_Killed(t *testing.T) {
 							}
 
 							if got := live(t, path); !reflect.DeepEqual(got, user) {
-								t.Errorf("entries at the end = %s, want the user's %s", got, user)
+								t.Errorf("entries at the end = %s, want the user's %s", Changes(got), Changes(user))
 							}
 						})
 					}
@@ -139,7 +136,7 @@ func TestSwitch_Killed(t *testing.T) {
 // A change by hand after a killed switch stays, as it does without one.
 func TestSwitch_KilledThenChangedByHand(t *testing.T) {
 	for _, after := range []bool{false, true} {
-		path, store := switchFiles(t, Plugins{crit: true})
+		path, store := switchFiles(t, Entries{crit: literal(true)})
 
 		if _, err := Switch(path, store, Plugins{crit: false}); err != nil {
 			t.Fatal(err)
@@ -158,7 +155,7 @@ func TestSwitch_KilledThenChangedByHand(t *testing.T) {
 }
 
 func TestSwitch_RecordFails(t *testing.T) {
-	path, store := switchFiles(t, Plugins{crit: true})
+	path, store := switchFiles(t, Entries{crit: literal(true)})
 
 	if err := os.MkdirAll(store.Dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -170,8 +167,8 @@ func TestSwitch_RecordFails(t *testing.T) {
 		t.Errorf("Switch without a record = %s, %v; want no changes and an error", changes, err)
 	}
 
-	if got := live(t, path); !got[crit] {
-		t.Errorf("entries = %s, want them unchanged", got)
+	if got := live(t, path); !isOn(got[crit]) {
+		t.Errorf("entries = %s, want them unchanged", Changes(got))
 	}
 
 	writable()
@@ -179,7 +176,7 @@ func TestSwitch_RecordFails(t *testing.T) {
 }
 
 func TestSwitch_SettingsFail(t *testing.T) {
-	path, store := switchFiles(t, Plugins{crit: true})
+	path, store := switchFiles(t, Entries{crit: literal(true)})
 
 	// Into the profile, and out of it.
 	for _, want := range []Plugins{{crit: false}, nil} {
@@ -205,14 +202,14 @@ func TestSwitch_SettingsFail(t *testing.T) {
 		}
 	}
 
-	if got := live(t, path); !got[crit] {
-		t.Errorf("entries = %s, want the user's back", got)
+	if got := live(t, path); !isOn(got[crit]) {
+		t.Errorf("entries = %s, want the user's back", Changes(got))
 	}
 }
 
 // The settings changed, but the record can't be brought up to date.
 func TestSwitch_RecordFailsAfterSettings(t *testing.T) {
-	path, store := switchFiles(t, Plugins{crit: true})
+	path, store := switchFiles(t, Entries{crit: literal(true)})
 
 	if _, err := Switch(path, store, Plugins{crit: false}); err != nil {
 		t.Fatal(err)
@@ -243,8 +240,8 @@ func roundTrip(t *testing.T, path string, store state.Store) {
 		}
 	}
 
-	if got := live(t, path); !got[crit] {
-		t.Errorf("entries after a round trip = %s, want crit on", got)
+	if got := live(t, path); !isOn(got[crit]) {
+		t.Errorf("entries after a round trip = %s, want crit on", Changes(got))
 	}
 
 	if _, err := os.Stat(store.Path(state.ClaudeFile)); !errors.Is(err, os.ErrNotExist) {

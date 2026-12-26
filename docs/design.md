@@ -129,7 +129,8 @@ needs for the bare names, does the same: a switch leaves the plugins and sam's r
 uninstall` doesn't need that file, so it still puts the entries back.
 
 `$XDG_STATE_HOME/specs-agentic-mode/claude-plugins.json` records the entries sam set and each one's value from
-before (`true`, `false`, or no entry, which is off). A profile that leaves a plugin alone puts that value back, and
+before (`true`, `false`, `null` for no entry, which is off, and any other value, such as a list of versions, as its
+raw JSON in a string under `saved_raw`). A profile that leaves a plugin alone puts that value back, and
 so does `sam uninstall`. An entry changed by hand while a profile is active is a difference from the profile, and the
 user's choice: a profile that leaves the plugin alone keeps it, and one that sets it saves it to put back later. So
 the entries never block a switch.

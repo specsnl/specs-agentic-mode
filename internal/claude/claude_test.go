@@ -1,13 +1,16 @@
 package claude_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/specsnl/specs-agentic-mode/internal/claude"
 	"github.com/specsnl/specs-agentic-mode/internal/config"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 func TestDir(t *testing.T) {
@@ -62,69 +65,84 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func on() *bool  { return new(true) }
-func off() *bool { return new(false) }
+func on() json.RawMessage  { return json.RawMessage("true") }
+func off() json.RawMessage { return json.RawMessage("false") }
 
 func TestPlan(t *testing.T) {
 	const crit = "crit@one"
 
 	server := claude.Plugins{crit: false}
+	versions := json.RawMessage(`["^1.0.0"]`)
 
 	tests := []struct {
 		name    string
-		live    claude.Plugins
+		live    claude.Entries
 		rec     claude.Record
 		want    claude.Plugins
 		changes claude.Changes
 		applied claude.Plugins
-		saved   map[string]*bool
+		saved   claude.Entries
 	}{
 		{
-			name: "turn off", live: claude.Plugins{crit: true}, want: server,
-			changes: claude.Changes{crit: off()}, applied: server, saved: map[string]*bool{crit: on()},
+			name: "turn off", live: claude.Entries{crit: on()}, want: server,
+			changes: claude.Changes{crit: off()}, applied: server, saved: claude.Entries{crit: on()},
 		},
 		{
-			name: "turn off a plugin without an entry", live: claude.Plugins{}, want: server,
-			changes: claude.Changes{crit: off()}, applied: server, saved: map[string]*bool{crit: nil},
+			name: "turn off a plugin without an entry", live: claude.Entries{}, want: server,
+			changes: claude.Changes{crit: off()}, applied: server, saved: claude.Entries{crit: nil},
 		},
 		{
-			name: "already off: nothing to change, but saved", live: claude.Plugins{crit: false}, want: server,
-			changes: claude.Changes{}, applied: server, saved: map[string]*bool{crit: off()},
+			name: "already off: nothing to change, but saved", live: claude.Entries{crit: off()}, want: server,
+			changes: claude.Changes{}, applied: server, saved: claude.Entries{crit: off()},
 		},
 		{
-			name: "put back on", live: claude.Plugins{crit: false},
-			rec:     claude.Record{Applied: server, Saved: map[string]*bool{crit: on()}},
-			changes: claude.Changes{crit: on()}, applied: claude.Plugins{}, saved: map[string]*bool{},
+			name: "put back on", live: claude.Entries{crit: off()},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: on()}},
+			changes: claude.Changes{crit: on()}, applied: claude.Plugins{}, saved: claude.Entries{},
 		},
 		{
-			name: "put back: no entry", live: claude.Plugins{crit: false},
-			rec:     claude.Record{Applied: server, Saved: map[string]*bool{crit: nil}},
-			changes: claude.Changes{crit: nil}, applied: claude.Plugins{}, saved: map[string]*bool{},
+			name: "put back: no entry", live: claude.Entries{crit: off()},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: nil}},
+			changes: claude.Changes{crit: nil}, applied: claude.Plugins{}, saved: claude.Entries{},
 		},
 		{
-			name: "profile to profile keeps the first saved value", live: claude.Plugins{crit: false},
-			rec:  claude.Record{Applied: server, Saved: map[string]*bool{crit: on()}},
+			name: "profile to profile keeps the first saved value", live: claude.Entries{crit: off()},
+			rec:  claude.Record{Applied: server, Saved: claude.Entries{crit: on()}},
 			want: claude.Plugins{crit: true}, changes: claude.Changes{crit: on()},
-			applied: claude.Plugins{crit: true}, saved: map[string]*bool{crit: on()},
+			applied: claude.Plugins{crit: true}, saved: claude.Entries{crit: on()},
 		},
 		{
-			name: "changed by hand, then a profile that leaves it alone: kept", live: claude.Plugins{crit: true},
-			rec:     claude.Record{Applied: server, Saved: map[string]*bool{crit: nil}},
-			changes: claude.Changes{}, applied: claude.Plugins{}, saved: map[string]*bool{},
+			name: "changed by hand, then a profile that leaves it alone: kept", live: claude.Entries{crit: on()},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: nil}},
+			changes: claude.Changes{}, applied: claude.Plugins{}, saved: claude.Entries{},
 		},
 		{
-			name: "removed by hand, then a profile that leaves it alone: kept", live: claude.Plugins{},
-			rec:     claude.Record{Applied: server, Saved: map[string]*bool{crit: on()}},
-			changes: claude.Changes{}, applied: claude.Plugins{}, saved: map[string]*bool{},
+			name: "removed by hand, then a profile that leaves it alone: kept", live: claude.Entries{},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: on()}},
+			changes: claude.Changes{}, applied: claude.Plugins{}, saved: claude.Entries{},
 		},
 		{
-			name: "changed by hand, then the profile again: the hand value is saved", live: claude.Plugins{crit: true},
-			rec:  claude.Record{Applied: server, Saved: map[string]*bool{crit: nil}},
-			want: server, changes: claude.Changes{crit: off()}, applied: server, saved: map[string]*bool{crit: on()},
+			name: "changed by hand, then the profile again: the hand value is saved", live: claude.Entries{crit: on()},
+			rec:  claude.Record{Applied: server, Saved: claude.Entries{crit: nil}},
+			want: server, changes: claude.Changes{crit: off()}, applied: server, saved: claude.Entries{crit: on()},
 		},
 		{
-			name: "nothing set, nothing wanted", live: claude.Plugins{crit: true},
-			changes: claude.Changes{}, applied: claude.Plugins{}, saved: map[string]*bool{},
+			name: "a list is saved", live: claude.Entries{crit: versions}, want: server,
+			changes: claude.Changes{crit: off()}, applied: server, saved: claude.Entries{crit: versions},
+		},
+		{
+			name: "a list put back", live: claude.Entries{crit: off()},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: versions}},
+			changes: claude.Changes{crit: versions}, applied: claude.Plugins{}, saved: claude.Entries{},
+		},
+		{
+			name: "a list set by hand, then a profile that leaves it alone: kept", live: claude.Entries{crit: versions},
+			rec:     claude.Record{Applied: server, Saved: claude.Entries{crit: on()}},
+			changes: claude.Changes{}, applied: claude.Plugins{}, saved: claude.Entries{},
+		},
+		{
+			name: "nothing set, nothing wanted", live: claude.Entries{crit: on()},
+			changes: claude.Changes{}, applied: claude.Plugins{}, saved: claude.Entries{},
 		},
 	}
 
@@ -144,8 +162,61 @@ func TestPlan(t *testing.T) {
 }
 
 func TestChangesString(t *testing.T) {
-	c := claude.Changes{"b@m": on(), "a@m": off(), "c@m": nil}
-	if got := c.String(); got != "a@m off, b@m on, c@m not set" {
+	c := claude.Changes{"b@m": on(), "a@m": off(), "c@m": nil, "d@m": json.RawMessage("[\n  \"^1.0.0\"\n]")}
+	if got := c.String(); got != `a@m off, b@m on, c@m not set, d@m ["^1.0.0"]` {
 		t.Errorf("String = %q", got)
+	}
+}
+
+// A record from v0.1.0 has no saved_raw.
+func TestLoadRecord_V010(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+
+	data := `{
+  "applied": {
+    "a@m": false,
+    "b@m": false,
+    "c@m": true
+  },
+  "saved": {
+    "a@m": true,
+    "b@m": null,
+    "c@m": false
+  }
+}
+`
+	if err := os.WriteFile(store.Path(state.ClaudeFile), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := claude.LoadRecord(store)
+	want := claude.Record{
+		Applied: claude.Plugins{"a@m": false, "b@m": false, "c@m": true},
+		Saved:   claude.Entries{"a@m": on(), "b@m": nil, "c@m": off()},
+	}
+
+	if err != nil || !reflect.DeepEqual(rec, want) {
+		t.Fatalf("LoadRecord = %v, %v; want %v", rec, err, want)
+	}
+
+	if err := claude.SaveRecord(store, rec); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := os.ReadFile(store.Path(state.ClaudeFile)); string(got) != data {
+		t.Errorf("saved again =\n%s", got)
+	}
+}
+
+func TestLoadRecord_InvalidRaw(t *testing.T) {
+	store := state.Store{Dir: t.TempDir()}
+
+	data := `{"applied": {"a@m": false}, "saved": {"a@m": null}, "saved_raw": {"a@m": "[1"}}`
+	if err := os.WriteFile(store.Path(state.ClaudeFile), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := claude.LoadRecord(store); err == nil || !strings.Contains(err.Error(), "a@m isn't valid JSON") {
+		t.Errorf("LoadRecord = %v, want an error about a@m", err)
 	}
 }
