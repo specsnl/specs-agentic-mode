@@ -53,7 +53,7 @@ services:
     profiles: ["build"]
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://hub.docker.com/r/goreleaser/goreleaser/tags
-    image: goreleaser/goreleaser:v2.20.6
+    image: goreleaser/goreleaser:v2.20.7
     working_dir: /src
     environment:
       GOCACHE: /cache/go-build
@@ -88,7 +88,7 @@ services:
     profiles: ["lint"]
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://hub.docker.com/r/hadolint/hadolint/tags
-    image: hadolint/hadolint:v2.16.1
+    image: hadolint/hadolint:v2.17.0
     working_dir: /src
     volumes:
       - .:/src
@@ -97,7 +97,7 @@ services:
     profiles: ["markdown"]
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://hub.docker.com/_/node/tags
-    image: node:26.15.0-trixie
+    image: node:26.15.1-trixie
     working_dir: /src
     environment:
       NPM_CONFIG_CACHE: /cache/npm
@@ -110,7 +110,7 @@ services:
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://github.com/gohugoio/hugo/pkgs/container/hugo
     # Keep in step with hugo-version in .github/workflows/docs.yml.
-    image: ghcr.io/gohugoio/hugo:v0.172.4
+    image: ghcr.io/gohugoio/hugo:v0.173.1
     working_dir: /src/docs
     environment:
       GOCACHE: /cache/go-build
