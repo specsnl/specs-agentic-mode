@@ -169,9 +169,8 @@ func idleSleeps(s mac.Settings, source mac.Source) bool {
 }
 
 // switchTo applies the profile and makes it the active one, and returns the
-// helper calls it took.
-// switchTo applies a profile and makes it the active one. back is the
-// watcher's switch to undo later; nil for a switch by hand.
+// helper calls it took. back is the watcher's switch to undo later; nil for a
+// switch by hand.
 func (d deps) switchTo(ctx context.Context, cmd *cobra.Command, w *world, name string, p *config.Profile, back *state.SwitchBack) ([][]string, error) {
 	if version, err := helper.InstalledVersion(d.helper()); err != nil {
 		return nil, err

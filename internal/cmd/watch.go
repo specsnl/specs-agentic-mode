@@ -211,14 +211,14 @@ func (e watchEnv) Idle(ctx context.Context) (time.Duration, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadIdle(ctx)
 }
 
-// Switch applies the profile like `sam use --force`: an automatic switch
-// can't wait for someone to keep a change made by hand.
 func (e watchEnv) Gateways(ctx context.Context) ([]string, error) {
 	gateways, err := mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadGateways(ctx)
 
 	return mac.GatewayMACs(gateways), err
 }
 
+// Switch applies the profile like `sam use --force`: an automatic switch
+// can't wait for someone to keep a change made by hand.
 func (e watchEnv) Switch(
 	ctx context.Context, cfg config.Config, name string, back *state.SwitchBack,
 ) (mac.Settings, error) {

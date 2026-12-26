@@ -1216,8 +1216,6 @@ func TestLowBattery(t *testing.T) {
 	)
 }
 
-// hybrid's disablesleep follows the power source, and the Mac sleeps when it
-// goes to battery with the lid closed.
 const serverSwitchesBack = "profiles:\n  server:\n    away: { adapter_mac: \"" + adapter + "\", switch_back: true }\n"
 
 // Taken along and brought back: away switches to laptop, and back to server
@@ -1486,6 +1484,8 @@ func TestLowBattery_ToTheFallback(t *testing.T) {
 	)
 }
 
+// hybrid's disablesleep follows the power source, and the Mac sleeps when it
+// goes to battery with the lid closed.
 func TestAwakeOnPower(t *testing.T) {
 	e := newEnv(t, "", "hybrid")
 	w, _, _ := newWatcher(e)
