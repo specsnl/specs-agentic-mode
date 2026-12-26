@@ -135,8 +135,11 @@ Rulesets.
   sam and the shell agree on the paths.
 - **`Version` stays at `internal/cmd.Version`.** The Dockerfile and `.goreleaser.yml` inject it by that path with
   `-ldflags -X`, and a test asserts that they still do.
-- **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`. Hugo is paired
-  by itself: `docs.yml` takes its version from the `ghcr.io/gohugoio/hugo` tag in `compose.yml`, so raise it only there.
+- **Keep paired versions in step:** the golangci-lint image in `compose.yml` and `version` in `ci.yml`. Hugo and
+  goreleaser are paired by themselves, so raise them only in `compose.yml`: `docs.yml` takes its version from the
+  `ghcr.io/gohugoio/hugo` tag, and `ci.yml` and `release.yml` take theirs from the `goreleaser/goreleaser` tag.
+- **The actions in `release.yml` are pinned by commit hash**, with the version in a comment behind it, because that job
+  holds the signing secrets; a test fails on one pinned by tag. Dependabot updates both.
 
 ## Package layout
 

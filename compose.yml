@@ -53,6 +53,7 @@ services:
     profiles: ["build"]
     user: ${FIXUID:-1000}:${FIXGID:-1000}
     # Latest version: https://hub.docker.com/r/goreleaser/goreleaser/tags
+    # .github/workflows/ci.yml and release.yml take their goreleaser version from this tag.
     image: goreleaser/goreleaser:v2.20.7
     working_dir: /src
     environment:
