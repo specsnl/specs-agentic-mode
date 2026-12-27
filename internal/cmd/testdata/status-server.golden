@@ -17,7 +17,7 @@ disablesleep  on
 
 Automatic switches:
   away:         off: no adapter_mac
-  power_cut:    sleep after 240 minutes or below 20%, waking every 30 minutes; with the lid open, once unused for 5 minutes
+  power_cut:    sleep after 240 minutes or below 20%, waking every 30 minutes; while in use, once unused for 5 minutes
   low_battery:  off
 
 The live settings are as expected.

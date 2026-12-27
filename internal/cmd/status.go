@@ -406,7 +406,7 @@ func powerCut(p *config.PowerCut) string {
 	}
 
 	return fmt.Sprintf("sleep after %d minutes or below %d%%, waking every %d minutes; "+
-		"with the lid open, once unused for %d minutes",
+		"while in use, once unused for %d minutes",
 		p.MaxMinutes, p.MinBatteryPercent, p.WakeEveryMinutes, int(p.InUse().Minutes()))
 }
 
