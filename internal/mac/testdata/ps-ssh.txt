@@ -1,0 +1,5 @@
+    1     0 launchd          /sbin/launchd
+81622     0 sshd-session     sshd-session: me [postauth]  
+81623     0 sshd             <defunct>
+81625   501 sshd-session     sshd-session: me@notty  
+81626   501 herdr-core       /Users/me/.local/bin/herdr-core connect

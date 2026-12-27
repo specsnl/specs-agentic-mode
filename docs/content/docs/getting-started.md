@@ -79,7 +79,8 @@ something was changed by hand, it refuses and says how to keep or undo the chang
 [Changes made by hand]({{< ref "changes-made-by-hand.md" >}}).
 
 Over SSH, `sam use` also refuses a profile that would cut off your session: one that turns SSH off, or lets the Mac
-sleep as it is now. Pass `--force` when you mean it.
+sleep as it is now. In a Herdr terminal it does so while anybody is connected to the Mac over SSH. Pass `--force` when
+you mean it.
 
 ## Uninstall
 
@@ -97,5 +98,6 @@ again; run `sam uninstall` again to finish.
 
 It only stops the watcher that `sam install` started. When another one still runs, it warns with its process ID.
 
-It refuses, and changes nothing, over SSH when the base has SSH off (`--force` skips this), when the helper it
-needs to restore the base is missing, and when it can't read Claude Code's `settings.json` to put the plugins back.
+It refuses, and changes nothing, over SSH when the base has SSH off (`--force` skips this; in a Herdr terminal, any SSH
+connection to the Mac counts), when the helper it needs to restore the base is missing, and when it can't read Claude
+Code's `settings.json` to put the plugins back.

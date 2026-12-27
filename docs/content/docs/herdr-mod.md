@@ -48,9 +48,9 @@ of a change made by hand or because it runs over SSH, the notification says why;
 
 They switch this Mac only. Switch another machine from a terminal on it.
 
-> [!WARNING]
-> In a Herdr terminal, `sam` can't tell that you're on another machine, so it doesn't refuse a switch that cuts you off.
-> A profile that lets the Mac sleep or turns SSH off can make it unreachable until someone is at it.
+> [!NOTE]
+> In a Herdr terminal, `sam` can't tell whether you're at the Mac or on another machine. So while anybody is connected to
+> the Mac over SSH, it refuses a switch that would cut them off. At the Mac, use `--force`.
 
 ## Install
 

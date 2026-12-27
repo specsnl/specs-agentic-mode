@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -53,8 +54,33 @@ func (d deps) runAsRoot(ctx context.Context, cmd *cobra.Command, script string, 
 	return nil
 }
 
-// overSSH reports whether sam runs in an SSH session.
-func (d deps) overSSH() bool { return d.env("SSH_CONNECTION") != "" }
+// refuseCutOff refuses a change that, for the reason in why, would cut off
+// somebody who runs sam from another machine. SSH_CONNECTION tells that, but not
+// in a Herdr terminal, which belongs to the Herdr core on this Mac. There, any
+// SSH connection to this Mac counts: sam can't tell whose it is.
+func (d deps) refuseCutOff(ctx context.Context, cmd *cobra.Command, why string) error {
+	if d.env("SSH_CONNECTION") != "" {
+		return fmt.Errorf("%w: %s; run it at the Mac, or pass --force", ErrWouldCutOff, why)
+	}
+
+	if d.env("HC_TERMINAL_ID") == "" {
+		return nil
+	}
+
+	connected, err := mac.Reader{Runner: d.runnerFor(cmd)}.ReadSSHConnected(ctx)
+	if err != nil {
+		slog.Debug("the SSH connections can't be read, so sam goes on", "err", err)
+
+		return nil
+	}
+
+	if !connected {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s, and this Herdr terminal may be used over the SSH connection there is to this Mac; at the Mac, pass --force",
+		ErrWouldCutOff, why)
+}
 
 func writeSteps(w io.Writer, steps [][]string) {
 	for _, step := range steps {
