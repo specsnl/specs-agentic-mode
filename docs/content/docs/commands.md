@@ -41,7 +41,9 @@ Without `--force`, `sam use` refuses:
 
 - when a setting differs from the base, or from the active profile while switching to another one;
 - over SSH (`SSH_CONNECTION` is set), when the profile turns SSH off, or would let the Mac sleep as it is now: the
-  lid is closed and the profile lets it sleep with the lid closed, or the profile lets it sleep when idle.
+  lid is closed and the profile lets it sleep with the lid closed, or the profile lets it sleep when idle;
+- the same in a Herdr terminal, while anybody is connected to this Mac over SSH. `SSH_CONNECTION` isn't set there, and
+  sam can't tell whose connection it is, so it also refuses when you're at the Mac: pass `--force` then.
 
 ## Exit codes
 

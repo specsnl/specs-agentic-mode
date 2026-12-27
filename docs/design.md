@@ -81,7 +81,12 @@ state through the helper, turns SSH on or off, and sets the Claude Code plugins.
   made by hand is never lost unseen. `sam use` with the active profile re-applies it, which is the fix for a setting
   that differs from it;
 - over SSH (`SSH_CONNECTION` set), when the target profile turns SSH off, or would let the Mac sleep in its current
-  state: the lid is closed and the profile allows lid-closed sleep, or idle sleep is on.
+  state: the lid is closed and the profile allows lid-closed sleep, or idle sleep is on;
+- the same in a Herdr terminal (`HC_TERMINAL_ID` set) while anybody is connected to the Mac over SSH. The terminal
+  belongs to the Herdr core on the Mac, so `SSH_CONNECTION` isn't set, also when it's used from another machine. `ps`
+  shows the connections without root, as `sshd-session: <user>@<terminal>`; `who` leaves out one without a terminal,
+  such as Herdr's. Whose it is can't be told, and refusing somebody at the Mac, who has `--force`, is better than
+  cutting off somebody who can't get to it. When `ps` fails, sam goes on.
 
 ## One switch at a time
 

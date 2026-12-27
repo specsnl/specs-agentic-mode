@@ -31,8 +31,8 @@ const (
 	watcherPoll = 100 * time.Millisecond
 )
 
-// ErrWouldCutOff is a change that would cut off the SSH session running sam.
-var ErrWouldCutOff = errors.New("this would cut off the SSH session running it")
+// ErrWouldCutOff is a change that would cut off somebody who runs sam over SSH.
+var ErrWouldCutOff = errors.New("this would cut off an SSH session")
 
 func newUninstallCmd(d deps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,6 +46,7 @@ were, unless you changed them since. sudo may ask for your password.
 
 Restoring uses the base, never pmset restoredefaults, which would set the
 factory settings. Over SSH it refuses when the base has SSH off, unless --force.
+In a Herdr terminal it does so while anybody is connected to this Mac over SSH.
 
 The watcher stops first. When something fails after that, it starts again, and
 you can run uninstall again.`,
@@ -72,7 +73,7 @@ you can run uninstall again.`,
 				return err
 			}
 
-			if err := d.refuseUninstall(w, installed, force); err != nil {
+			if err := d.refuseUninstall(cmd, w, installed, force); err != nil {
 				return err
 			}
 
@@ -104,10 +105,12 @@ you can run uninstall again.`,
 
 // refuseUninstall refuses an uninstall that can't finish, or that would cut off
 // the SSH session, before it changes anything.
-func (d deps) refuseUninstall(w *world, installed int, force bool) error {
+func (d deps) refuseUninstall(cmd *cobra.Command, w *world, installed int, force bool) error {
 	if w.base != nil {
-		if d.overSSH() && w.live.Settings.SSH && !w.base.Settings.SSH && !force {
-			return fmt.Errorf("%w: the base has SSH off; run it at the Mac, or pass --force", ErrWouldCutOff)
+		if w.live.Settings.SSH && !w.base.Settings.SSH && !force {
+			if err := d.refuseCutOff(cmd.Context(), cmd, "the base has SSH off"); err != nil {
+				return err
+			}
 		}
 
 		// With the base live already, an uninstall that failed after it removed

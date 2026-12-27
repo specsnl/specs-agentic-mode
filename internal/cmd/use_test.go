@@ -240,6 +240,67 @@ func TestUse_OverSSH(t *testing.T) {
 	}
 }
 
+// sshConnection is what ps shows of somebody connected over SSH.
+const sshConnection = "81625   501 sshd-session     sshd-session: me@notty  "
+
+func TestUse_InHerdr(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		prepare func(h *harness)
+		target  string
+		refuses bool
+	}{
+		{"connected", func(h *harness) { h.processes = []string{sshConnection} }, "laptop", true},
+		{"connected, to one that stays reachable", func(h *harness) { h.processes = []string{sshConnection} }, "server", false},
+		{"nobody connected", func(*harness) {}, "laptop", false},
+		{"unreadable", func(h *harness) { h.failPS() }, "laptop", false},
+		{"connected, in another terminal", func(h *harness) {
+			h.processes = []string{sshConnection}
+			delete(h.env, "HC_TERMINAL_ID")
+		}, "laptop", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.installed("server")
+			h.env["HC_TERMINAL_ID"] = "t1"
+			tt.prepare(h)
+
+			_, _, err := h.run("use", tt.target)
+
+			if !tt.refuses {
+				if active, _, _ := h.store().LoadActive(); err != nil || active.Profile != tt.target {
+					t.Fatalf("use %s = %v, active %s", tt.target, err, active.Profile)
+				}
+
+				return
+			}
+
+			if !errors.Is(err, ErrWouldCutOff) || !strings.Contains(err.Error(), "Herdr terminal") {
+				t.Fatalf("use %s = %v, want ErrWouldCutOff in a Herdr terminal", tt.target, err)
+			}
+
+			if active, _, _ := h.store().LoadActive(); active.Profile != "server" || h.mac.HelperCalls() != nil {
+				t.Errorf("use changed something after refusing: active %s, %q", active.Profile, h.mac.HelperCalls())
+			}
+
+			if _, _, err := h.run("use", tt.target, "--force"); err != nil {
+				t.Errorf("use %s --force = %v", tt.target, err)
+			}
+		})
+	}
+}
+
+func TestUse_InHerdrUnreadable(t *testing.T) {
+	h := newHarness(t)
+	h.installed("server")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	h.failPS()
+
+	if _, stderr, err := h.run("use", "laptop", "--debug"); err != nil || !strings.Contains(stderr, "the SSH connections can't be read") {
+		t.Errorf("use --debug = %v, stderr %q; want it to say why it goes on", err, stderr)
+	}
+}
+
 func TestUse_Errors(t *testing.T) {
 	h := newHarness(t)
 

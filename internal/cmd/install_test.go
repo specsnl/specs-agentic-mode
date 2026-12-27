@@ -413,21 +413,41 @@ func (h *harness) changes() []string {
 }
 
 func TestUninstall_OverSSH(t *testing.T) {
+	for name, connect := range map[string]func(h *harness){
+		"ssh": func(h *harness) { h.env["SSH_CONNECTION"] = "192.0.2.1 50000 192.0.2.2 22" },
+		"herdr": func(h *harness) {
+			h.env["HC_TERMINAL_ID"] = "t1"
+			h.processes = []string{sshConnection}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			settings := h.inServer() // SSH on; the base has it off
+			before := h.files(settings)
+			connect(h)
+
+			if _, _, err := h.run("uninstall"); !errors.Is(err, ErrWouldCutOff) {
+				t.Fatalf("uninstall = %v, want ErrWouldCutOff", err)
+			}
+
+			if got := h.files(settings); !maps.Equal(got, before) || h.changes() != nil {
+				t.Errorf("after refusing, files = %q and changes = %q; want %q and none", got, h.changes(), before)
+			}
+
+			if _, _, err := h.run("uninstall", "--force"); err != nil || h.mac.State().Settings.SSH {
+				t.Errorf("uninstall --force = %v, ssh %v", err, h.mac.State().Settings.SSH)
+			}
+		})
+	}
+}
+
+func TestUninstall_InHerdrAtTheMac(t *testing.T) {
 	h := newHarness(t)
-	settings := h.inServer() // SSH on; the base has it off
-	before := h.files(settings)
-	h.env["SSH_CONNECTION"] = "192.0.2.1 50000 192.0.2.2 22"
+	h.inServer()
+	h.env["HC_TERMINAL_ID"] = "t1"
 
-	if _, _, err := h.run("uninstall"); !errors.Is(err, ErrWouldCutOff) {
-		t.Fatalf("uninstall over SSH = %v, want ErrWouldCutOff", err)
-	}
-
-	if got := h.files(settings); !maps.Equal(got, before) || h.changes() != nil {
-		t.Errorf("after refusing, files = %q and changes = %q; want %q and none", got, h.changes(), before)
-	}
-
-	if _, _, err := h.run("uninstall", "--force"); err != nil || h.mac.State().Settings.SSH {
-		t.Errorf("uninstall --force = %v, ssh %v", err, h.mac.State().Settings.SSH)
+	if _, _, err := h.run("uninstall"); err != nil {
+		t.Errorf("uninstall without an SSH connection = %v", err)
 	}
 }
 

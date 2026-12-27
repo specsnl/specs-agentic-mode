@@ -35,7 +35,8 @@ It refuses, unless --force:
   ` + "`sam base save`" + ` keeps a change; using the active profile again restores it;
 - over SSH, when the profile turns SSH off, or would let the Mac sleep as it is
   now: the lid is closed and the profile lets it sleep with the lid closed, or
-  the profile lets it sleep when idle.
+  the profile lets it sleep when idle. In a Herdr terminal, also while anybody
+  is connected to this Mac over SSH.
 
 Using the active profile again re-applies it: after a config change, or to undo
 a change made by hand.`,
@@ -71,7 +72,7 @@ a change made by hand.`,
 					return err
 				}
 
-				if err := d.refuseOverSSH(w, name, p); err != nil {
+				if err := d.refuseUse(cmd.Context(), cmd, w, name, p); err != nil {
 					return err
 				}
 			}
@@ -138,12 +139,8 @@ func refuseOverDifferences(w *world, target string) error {
 		ErrDiffers, strings.Join(lines, "\n"))
 }
 
-// refuseOverSSH refuses a switch, run over SSH, that would cut off the session.
-func (d deps) refuseOverSSH(w *world, name string, p *config.Profile) error {
-	if !d.overSSH() {
-		return nil
-	}
-
+// refuseUse refuses a switch that would cut off whoever runs it over SSH.
+func (d deps) refuseUse(ctx context.Context, cmd *cobra.Command, w *world, name string, p *config.Profile) error {
 	exp := profile.Expect(w.base.Settings, p.Settings(), w.live.Supply.Source)
 
 	var why string
@@ -159,7 +156,7 @@ func (d deps) refuseOverSSH(w *world, name string, p *config.Profile) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %s; run it at the Mac, or pass --force", ErrWouldCutOff, why)
+	return d.refuseCutOff(ctx, cmd, why)
 }
 
 func idleSleeps(s mac.Settings, source mac.Source) bool {
