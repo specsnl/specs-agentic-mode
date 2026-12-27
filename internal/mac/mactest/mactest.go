@@ -39,6 +39,9 @@ type Mac struct {
 	// Idle is the time since the last input; set it before the run.
 	Idle time.Duration
 
+	// Screen is whether an external screen is attached; set it before the run.
+	Screen bool
+
 	// BootSession is the UUID of this start of the Mac; set it before the run.
 	BootSession string
 }
@@ -103,6 +106,8 @@ func (m *Mac) Handle(c infratest.Call) ([]byte, error) {
 		return fmt.Appendf(nil, "+-o IOPMrootDomain\n    {\n      \"AppleClamshellState\" = %s\n    }\n", yesNo(st.Lid.Closed)), nil
 	case mac.IOReg + " -r -c IOHIDSystem -d 1":
 		return fmt.Appendf(nil, "+-o IOHIDSystem\n    {\n      \"HIDIdleTime\" = %d\n    }\n", m.Idle.Nanoseconds()), nil
+	case mac.IOReg + " -r -c IOPortTransportStateDisplayPort -d 1":
+		return fmt.Appendf(nil, "+-o DisplayPort\n    {\n      \"SinkCount\" = %d\n    }\n", b2i(m.Screen)), nil
 	case mac.Sysctl + " -n " + mac.BootSessionKey:
 		return []byte(m.BootSession + "\n"), nil
 	case mac.Networksetup + " -listallhardwareports":

@@ -1,6 +1,7 @@
 package mac_test
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -131,6 +132,42 @@ func TestReader_ReadIdle(t *testing.T) {
 			got, err := mac.Reader{Runner: runner}.ReadIdle(t.Context())
 			if got != tt.want || !errors.Is(err, tt.wantErr) {
 				t.Errorf("ReadIdle = %v, %v; want %v, %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestReader_ReadExternalScreen(t *testing.T) {
+	// In standby the link goes down and the screen stays connected.
+	on := fixture(t, "ioreg-screen.txt")
+	standby := bytes.ReplaceAll(on, []byte(`"8.1 Gbps (HBR3)"`), []byte(`"No Link"`))
+
+	for _, tt := range []struct {
+		name    string
+		out     []byte
+		err     error
+		want    bool
+		wantErr error
+	}{
+		{name: "on", out: on, want: true},
+		{name: "in standby", out: standby, want: true},
+		{name: "off, or an empty HDMI port", out: fixture(t, "ioreg-screen-none.txt")},
+		{name: "no port", out: nil},
+		{name: "no count", out: []byte("+-o DisplayPort\n    {\n    }\n"), wantErr: mac.ErrParse},
+		{name: "failed", err: errFailed, wantErr: errFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := &infratest.Runner{Handle: func(c infratest.Call) ([]byte, error) {
+				if got := c.Command.String(); got != "/usr/sbin/ioreg -r -c IOPortTransportStateDisplayPort -d 1" {
+					t.Errorf("ran %s", got)
+				}
+
+				return tt.out, tt.err
+			}}
+
+			got, err := mac.Reader{Runner: runner}.ReadExternalScreen(t.Context())
+			if got != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("ReadExternalScreen = %v, %v; want %v, %v", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

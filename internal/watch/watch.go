@@ -71,6 +71,10 @@ type Env interface {
 	// Idle returns the time since the last keyboard, mouse or trackpad input.
 	Idle(ctx context.Context) (time.Duration, error)
 
+	// ExternalScreen reports whether an external screen is attached, also one in
+	// standby.
+	ExternalScreen(ctx context.Context) (bool, error)
+
 	// Switch applies a profile of cfg, as `sam use --force` does, and returns
 	// the settings the Mac now has. back is the switch to undo later, or nil.
 	Switch(ctx context.Context, cfg config.Config, name string, back *state.SwitchBack) (mac.Settings, error)
@@ -155,6 +159,10 @@ type Watcher struct {
 
 	// idleUnknown is set while the time since the last input can't be read.
 	idleUnknown bool
+
+	// closedUnknown is set while it can't be read whether somebody uses the Mac
+	// with its lid closed.
+	closedUnknown bool
 
 	lastDiffs string
 
@@ -659,7 +667,7 @@ func (w *Watcher) noteUse(lid mac.Lid) {
 // better. When the last input can't be read, an open lid counts as in use.
 func (w *Watcher) inUse(ctx context.Context, pc *config.PowerCut, lid mac.Lid) bool {
 	if lid.Closed {
-		return false
+		return w.inUseClosed(ctx, pc)
 	}
 
 	// Negative after the clock was set back; then only the input counts.
@@ -675,6 +683,27 @@ func (w *Watcher) inUse(ctx context.Context, pc *config.PowerCut, lid mac.Lid) b
 	w.idleUnknown = err != nil
 
 	return err != nil || idle < pc.InUse()
+}
+
+// inUseClosed is inUse with the lid closed: there is an external screen, and
+// input in the last in_use_minutes. Input alone isn't enough: a Mac that was
+// just closed and put in a bag had that too. For the same reason a closed Mac
+// isn't in use when one of the two can't be read.
+func (w *Watcher) inUseClosed(ctx context.Context, pc *config.PowerCut) bool {
+	var screen bool
+
+	idle, err := w.Env.Idle(ctx)
+	if err == nil && idle < pc.InUse() {
+		screen, err = w.Env.ExternalScreen(ctx)
+	}
+
+	if err != nil && !w.closedUnknown {
+		w.logf("a closed Mac counts as not in use: %v", err)
+	}
+
+	w.closedUnknown = err != nil
+
+	return err == nil && screen
 }
 
 // scheduleWakeUp schedules the next wake-up of a power cut, instead of the one

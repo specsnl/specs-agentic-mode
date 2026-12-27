@@ -491,6 +491,16 @@ func TestWatchEnv_Idle(t *testing.T) {
 	}
 }
 
+func TestWatchEnv_ExternalScreen(t *testing.T) {
+	h := newHarness(t)
+	h.mac.Screen = true
+
+	screen, err := watchEnv{d: h.deps(), cmd: newRootCmd(h.deps())}.ExternalScreen(t.Context())
+	if err != nil || !screen {
+		t.Errorf("ExternalScreen = %v, %v; want true", screen, err)
+	}
+}
+
 func TestInstall_StartsTheWatcher(t *testing.T) {
 	h := newHarness(t)
 

@@ -51,8 +51,9 @@ profiles:
     # On battery with the adapter still there: keep running, and sleep after
     # max_minutes (1 to 10080) or below min_battery_percent (1 to 99), waking
     # up every wake_every_minutes (1 to 1440) to check for power. It stays
-    # awake while somebody uses it: the lid is open, and it was opened or there
-    # was input in the last in_use_minutes (1 to 60).
+    # awake while somebody uses it: the lid is open or there is an external
+    # screen, and there was input in the last in_use_minutes (1 to 60). Opening
+    # the lid counts as input.
     power_cut:
       max_minutes: 240
       min_battery_percent: 20

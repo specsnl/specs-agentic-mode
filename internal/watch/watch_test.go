@@ -43,6 +43,12 @@ type env struct {
 	idleErr   error
 	idleReads int
 
+	// screen is whether an external screen is attached, and screenErr fails
+	// reading it.
+	screen      bool
+	screenErr   error
+	screenReads int
+
 	// boot is this start of the Mac, and bootErr fails reading it.
 	boot      string
 	bootErr   error
@@ -174,6 +180,12 @@ func (e *env) Idle(context.Context) (time.Duration, error) {
 	e.idleReads++
 
 	return e.idle, e.idleErr
+}
+
+func (e *env) ExternalScreen(context.Context) (bool, error) {
+	e.screenReads++
+
+	return e.screen && e.screenErr == nil, e.screenErr
 }
 
 func (e *env) Gateways(context.Context) ([]string, error) { return e.gateways, nil }
@@ -825,19 +837,141 @@ func TestPowerCut_LastInputUnknown(t *testing.T) {
 	)
 }
 
-// With the lid closed, input doesn't count and isn't read.
-func TestPowerCut_InputWithTheLidClosed(t *testing.T) {
-	e, w, c := asleep(t, serverWithPowerCut)
+// cutOver checks a power cut that is over, on a Mac with its lid closed that
+// hasn't slept yet.
+func cutOver(t *testing.T, e *env, want ...string) (*watch.Watcher, *clock, *bytes.Buffer) {
+	t.Helper()
 
-	c.advance(30 * time.Minute)
+	e.live.Lid.Closed = true
+	w, c, log := newWatcher(e)
+
+	e.live.Supply.Source = mac.Battery
+	check(t, w, e, "notify Power cut: running on battery for up to 60 minutes.")
+
+	if e.idleReads != 0 || e.screenReads != 0 {
+		t.Errorf("read the last input %d and the screen %d times before the cut was over", e.idleReads, e.screenReads)
+	}
+
+	c.advance(time.Hour)
+	check(t, w, e, want...)
+
+	return w, c, log
+}
+
+var cutSleeps = []string{
+	"helper wake-cancel",
+	"helper wake-at 12/31/26 23:30:00",
+	"helper pmset -a disablesleep 0",
+	"helper sleepnow",
+}
+
+// With the lid closed, only input together with an external screen is use.
+func TestPowerCut_LidClosed(t *testing.T) {
+	failed := errors.New("ioreg failed")
+
+	for _, tt := range []struct {
+		name      string
+		idle      time.Duration
+		screen    bool
+		idleErr   error
+		screenErr error
+		want      []string
+		log       string
+	}{
+		{name: "used with a screen", idle: 5*time.Minute - time.Second, screen: true},
+		{name: "unused with a screen", idle: 5 * time.Minute, screen: true, want: cutSleeps},
+		{name: "just closed, without a screen", want: cutSleeps},
+		{name: "unknown input", screen: true, idleErr: failed, want: cutSleeps, log: "a closed Mac counts as not in use: ioreg failed"},
+		{name: "unknown screen", screen: true, screenErr: failed, want: cutSleeps, log: "a closed Mac counts as not in use: ioreg failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, serverWithPowerCut, "server")
+			e.idle, e.idleErr, e.screen, e.screenErr = tt.idle, tt.idleErr, tt.screen, tt.screenErr
+
+			w, c, log := cutOver(t, e, tt.want...)
+
+			if tt.log == "" {
+				logged(t, log, "a closed Mac counts as not in use", 0)
+
+				return
+			}
+
+			// Once, not at every wake-up.
+			c.advance(30 * time.Minute)
+			check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00", "helper sleepnow")
+			logged(t, log, tt.log, 1)
+		})
+	}
+}
+
+// A closed Mac that somebody works on sleeps once they stop, or once the screen
+// is gone; also when the battery is low.
+func TestPowerCut_ClosedUntilUnused(t *testing.T) {
+	for name, stop := range map[string]func(e *env){
+		"no input":  func(e *env) { e.idle = 5 * time.Minute },
+		"no screen": func(e *env) { e.screen = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, serverWithPowerCut, "server")
+			e.screen = true
+
+			w, c, _ := cutOver(t, e)
+			e.live.Supply.BatteryPercent = new(10)
+			watchFor(t, w, e, c, 10*time.Minute)
+
+			stop(e)
+			check(t, w, e,
+				"helper wake-cancel",
+				"helper wake-at 12/31/26 23:40:00",
+				"helper pmset -a disablesleep 0",
+				"helper sleepnow",
+			)
+		})
+	}
+}
+
+// Somebody who wakes a closed Mac with an external keyboard keeps it, with a
+// wake-up pending for when macOS sleeps it.
+func TestPowerCut_ClosedUsedAfterSleeping(t *testing.T) {
+	e, w, c := asleep(t, serverWithPowerCut)
+	e.screen = true
+
+	c.advance(10 * time.Minute)
+	check(t, w, e)
+
+	c.advance(20 * time.Minute)
+	check(t, w, e, "helper wake-cancel", "helper wake-at 01/01/27 00:00:00")
+
+	e.idle = 5 * time.Minute
+
 	check(t, w, e,
 		"helper wake-cancel",
 		"helper wake-at 01/01/27 00:00:00",
 		"helper sleepnow",
 	)
+}
 
-	if e.idleReads != 0 {
-		t.Errorf("read the last input %d times", e.idleReads)
+// Only a power cut waits for use: a switch by low_battery sleeps a closed Mac
+// with a screen at once.
+func TestSwitch_SleepsWithAScreen(t *testing.T) {
+	e := newEnv(t, "profiles:\n  server:\n    power_cut: null\n    low_battery: { min_battery_percent: 50, switch_to: laptop }\n", "server")
+	e.live.Lid.Closed = true
+	e.screen = true
+	w, _, _ := newWatcher(e)
+
+	check(t, w, e)
+
+	e.live.Supply.Source = mac.Battery
+	e.live.Supply.BatteryPercent = new(40)
+
+	check(t, w, e,
+		"switch laptop",
+		"notify Switched to laptop: the battery is below 50%.",
+		"helper sleepnow",
+	)
+
+	if e.screenReads != 0 {
+		t.Errorf("read the screen %d times", e.screenReads)
 	}
 }
 

@@ -149,14 +149,19 @@ nobody can reach it. So with `power_cut`:
    wake-ups. The network and the VPN reconnect by themselves.
 4. Still on battery: the next wake-up, and back to sleep.
 
-It doesn't sleep a Mac somebody is using: the lid is open, and in the last `in_use_minutes` (5 by default) there was
-keyboard, mouse or trackpad input, or somebody opened the lid or woke the Mac. So opening the lid during a power cut
-gives you that long, and the Mac stays awake for as long as you use it. Close the lid, or leave it open and untouched
-for `in_use_minutes`, and it goes back to sleep, with a wake-up. A server can stand with its lid open, for example to
-cool better. Set it higher when you often read along without touching the Mac.
+It doesn't sleep a Mac somebody is using. With the lid open, that is when there was keyboard, mouse or trackpad input
+in the last `in_use_minutes` (5 by default), or somebody opened the lid or woke the Mac. So opening the lid during a
+power cut gives you that long, and the Mac stays awake for as long as you use it. Close the lid, or leave it open and
+untouched for `in_use_minutes`, and it goes back to sleep, with a wake-up. A server can stand with its lid open, for
+example to cool better. Set it higher when you often read along without touching the Mac.
 
-Only input at the Mac itself counts: over SSH, or with the lid closed, the Mac sleeps all the same. When the watcher
-can't read the time of the last input, the Mac stays awake while the lid is open, and `watch.log` says why.
+With the lid closed, the Mac is in use when there is an external screen **and** there was input in the last
+`in_use_minutes`. Input alone doesn't count, so a Mac you just closed and put in a bag sleeps. This matters when the
+screen has power and doesn't charge the Mac. Once the power cut has put the closed Mac to sleep, open the lid to go on
+working: on battery, macOS doesn't let a closed Mac wake up for a keyboard or mouse, also with a screen.
+
+Only input at the Mac itself counts: over SSH the Mac sleeps all the same. When the watcher can't read the last input
+or the screen, the Mac stays awake with its lid open and sleeps with its lid closed, and `watch.log` says why.
 
 A `sam use` of another profile ends the power cut: the watcher cancels the wake-ups and leaves the Mac to that
 profile. Taking the Mac along ends it too: without its adapter, `away` switches as usual, also after the Mac slept.

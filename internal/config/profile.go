@@ -95,8 +95,8 @@ type PowerCut struct {
 	MinBatteryPercent int `yaml:"min_battery_percent" json:"min_battery_percent"`
 	WakeEveryMinutes  int `yaml:"wake_every_minutes" json:"wake_every_minutes"`
 
-	// InUseMinutes is how long a Mac with its lid open counts as in use after
-	// the last sign of it; nil is defaultInUseMinutes, which normalize fills in.
+	// InUseMinutes is how long the Mac counts as in use after the last sign of
+	// it; nil is defaultInUseMinutes, which normalize fills in.
 	InUseMinutes *int `yaml:"in_use_minutes" json:"in_use_minutes"`
 }
 

@@ -1,0 +1,39 @@
++-o DisplayPort  <class IOPortTransportStateDisplayPort, id 0x100000001, registered, matched, active, busy 0 (1 ms), retain 11>
+    {
+      "DriverStatus" = 2
+      "IOUserClientClass" = "IOPortTransportUserClient"
+      "ParentBuiltInPortNumber" = 1
+      "HPD_StateDescription" = "Unknown"
+      "TransportTypeDescription" = "DisplayPort"
+      "SinkCount" = 0
+      "AuthorizationRequired" = No
+      "AuthorizationStatus" = 0
+      "Index" = 0
+      "AuthenticationStatus" = 0
+      "LinkRateDescription" = "No Link"
+      "TransportDescription" = "Port-HDMI@1/DisplayPort"
+      "ParentPortType" = 6
+      "TRM_TransportSupervised" = No
+      "AuthorizationStatusDescription" = "Not Required"
+      "ParentPortBuiltIn" = Yes
+      "ParentPortNumber" = 1
+      "ParentBuiltInPortTypeDescription" = "HDMI"
+      "Metadata" = {}
+      "Active" = No
+      "ParentBuiltInPortType" = 6
+      "DriverStatusDescription" = "Ready"
+      "AuthenticationRequired" = No
+      "HashStatusDescription" = "Not Set"
+      "RoleDescription" = "Source"
+      "LaneCount" = 0
+      "LinkRate" = 0
+      "HPD_State" = 0
+      "Tunneled" = No
+      "MaxLaneCount" = 4
+      "TransportType" = 5
+      "HashStatus" = 0
+      "IOGeneralInterest" = "IOCommand is not serializable"
+      "Role" = 2
+      "ParentPortTypeDescription" = "HDMI"
+      "AuthenticationStatusDescription" = "Idle"
+    }
