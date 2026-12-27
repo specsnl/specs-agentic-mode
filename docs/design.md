@@ -226,6 +226,25 @@ that closed and opened in between. A new watcher can't know, so it counts an ope
 `HIDIdleTime` when a power cut would sleep a Mac with its lid open; a failure to read it keeps the Mac awake, since
 sleeping a Mac somebody works on is worse than a flat battery.
 
+With the lid closed, use is an external screen together with input in the last `power_cut.in_use_minutes`. Input alone
+isn't: a Mac that was just closed and put in a bag had that too. A keyboard or mouse isn't looked for, since input
+proves there is one, and a network adapter or hub is no proof of a screen.
+
+The screen comes from `SinkCount` of `IOPortTransportStateDisplayPort` in `ioreg`, which needs no root: the number of
+screens at the other end of a DisplayPort connection, also of the one behind the HDMI port. Measured on a MacBook Pro,
+it stays 1 while the screen is in standby. When the screen is turned off it is 0 over HDMI, and over USB-C the
+connection disappears, although the screen keeps charging the Mac. The alternatives fail one of the two: the link rate
+is also gone in standby, and `NormalModeActive` of `IOMobileFramebufferShim` stays on without the screen. For about two
+seconds after a screen wakes from standby macOS reports it as gone; a check at that moment may miss it.
+
+This only works until the power cut has put the Mac to sleep. While it runs, `disablesleep` keeps a closed Mac awake;
+without that, macOS sleeps a closed Mac on battery within seconds, also with a screen, and input on an external keyboard
+or mouse doesn't wake it fully. Measured with a screen over HDMI, a Bluetooth keyboard and a Bluetooth mouse: only
+opening the lid did. So the docs say to open it.
+
+When the screen or the last input can't be read, a closed Mac sleeps: awake in a bag is worse than waking it again. Only
+`power_cut` looks at this; a switch to a profile that lets a closed Mac sleep still sleeps it at once.
+
 The power cut is in `power-cut.json` in the state directory: its profile, when it began, and whether it sent the Mac to
 sleep. That last one is saved before `disablesleep` goes off and the file is removed after the profile is applied again,
 so a watcher that starts at any point in between finishes the cut. The watcher itself works from memory: a file it

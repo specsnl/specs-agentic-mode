@@ -67,6 +67,18 @@ func TestMac_Idle(t *testing.T) {
 	}
 }
 
+func TestMac_Screen(t *testing.T) {
+	for _, attached := range []bool{true, false} {
+		m := mactest.New()
+		m.Screen = attached
+
+		got, err := mac.Reader{Runner: &infratest.Runner{Handle: m.Handle}}.ReadExternalScreen(t.Context())
+		if err != nil || got != attached {
+			t.Errorf("ReadExternalScreen = %v, %v; want %v", got, err, attached)
+		}
+	}
+}
+
 func TestMac_BootSession(t *testing.T) {
 	m := mactest.New()
 

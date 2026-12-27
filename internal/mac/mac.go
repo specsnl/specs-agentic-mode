@@ -335,6 +335,35 @@ func (r Reader) ReadIdle(ctx context.Context) (time.Duration, error) {
 	return ParseIdle(out)
 }
 
+// displayPort is the IOKit class of a DisplayPort connection. HDMI ports and
+// screens behind a dock have one too, the screen of the Mac itself doesn't.
+const displayPort = "IOPortTransportStateDisplayPort"
+
+var sinkCount = regexp.MustCompile(`"SinkCount" = (\d+)`)
+
+// ParseExternalScreen parses `ioreg -r -c IOPortTransportStateDisplayPort`:
+// whether a connection has a screen at its other end, also one in standby. When
+// a screen is turned off, its count is 0 or its connection disappears; without
+// any connection there is no output.
+func ParseExternalScreen(out []byte) (bool, error) {
+	counts := sinkCount.FindAllSubmatch(out, -1)
+	if len(counts) == 0 && len(bytes.TrimSpace(out)) > 0 {
+		return false, fmt.Errorf("ioreg -c %s: %w: no SinkCount", displayPort, ErrParse)
+	}
+
+	return slices.ContainsFunc(counts, func(m [][]byte) bool { return string(m[1]) != "0" }), nil
+}
+
+// ReadExternalScreen reports whether an external screen is attached.
+func (r Reader) ReadExternalScreen(ctx context.Context) (bool, error) {
+	out, err := r.Runner.Output(ctx, infra.Command{Name: IOReg, Args: []string{"-r", "-c", displayPort, "-d", "1"}})
+	if err != nil {
+		return false, fmt.Errorf("read whether there is an external screen: %w", err)
+	}
+
+	return ParseExternalScreen(out)
+}
+
 // Sysctl is sysctl, by absolute path.
 const Sysctl = "/usr/sbin/sysctl"
 

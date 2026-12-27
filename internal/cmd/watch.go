@@ -44,8 +44,9 @@ profile:
   row (2 by default), watch.interval_seconds apart: switches;
 - power_cut: on battery with the adapter still there: keeps running, then
   sleeps with a wake-up, and applies the profile again when the power is back.
-  It stays awake while somebody uses it: the lid is open, and it was opened or
-  there was input in the last in_use_minutes (5 by default);
+  It stays awake while somebody uses it: the lid is open or there is an
+  external screen, and there was input in the last in_use_minutes (5 by
+  default), or the lid was opened;
 - low_battery: on battery below the percentage: switches;
 - switch_back on away or low_battery: switches back once the reason is gone;
 - network: on joining a network, told by its router's MAC address: switches;
@@ -213,6 +214,10 @@ func (e watchEnv) BootSession(ctx context.Context) (string, error) {
 // Idle asks the Mac for the time since the last input.
 func (e watchEnv) Idle(ctx context.Context) (time.Duration, error) {
 	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadIdle(ctx)
+}
+
+func (e watchEnv) ExternalScreen(ctx context.Context) (bool, error) {
+	return mac.Reader{Runner: e.d.runnerFor(e.cmd)}.ReadExternalScreen(ctx)
 }
 
 func (e watchEnv) Gateways(ctx context.Context) ([]string, error) {
