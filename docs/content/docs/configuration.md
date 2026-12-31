@@ -25,7 +25,8 @@ passes as a setting that does nothing. Every command reads the file, so a mistak
 | `sam config show`        | Prints the config sam uses, the file merged with the defaults; `--json` as JSON                                  |
 | `sam config path`        | Prints where the file is, or goes                                                                                |
 
-`init` leaves an existing file alone; `--force` overwrites it. It takes the adapter from `networksetup
+`init` leaves an existing file alone; `--force` overwrites it. With `--stdout` it prints the config instead of writing
+the file, also when there is one, and the notes go to stderr. It takes the adapter from `networksetup
 -listallhardwareports`, without Wi-Fi, Bluetooth, Thunderbolt, bridges and virtual adapters, and with a link in
 `ifconfig`. With none or more than one, `adapter_mac` stays empty, and a comment in the file lists the adapters.
 

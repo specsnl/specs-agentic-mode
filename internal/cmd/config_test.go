@@ -49,7 +49,7 @@ func TestConfigInit(t *testing.T) {
 	}
 
 	want := "Wrote " + h.configFile() + ".\nserver's away.adapter_mac is 00:00:5e:00:53:13: USB 10/100/1G/2.5G/5G/10G LAN (en13).\n" +
-		"The network the Mac is on has router 00:00:5e:00:53:01; the file shows how to switch on it.\n"
+		"The network the Mac is on has router 00:00:5e:00:53:01; the config shows how to switch on it.\n"
 	if stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
@@ -165,6 +165,69 @@ func TestConfigInit_ForceKeepsTheName(t *testing.T) {
 
 	if _, err := os.Stat(h.configFile()); !os.IsNotExist(err) {
 		t.Errorf("init wrote %s next to %s", h.configFile(), yaml)
+	}
+}
+
+func TestConfigInit_Stdout(t *testing.T) {
+	notes := []string{"USB 10/100/1G/2.5G/5G/10G LAN (en13)"}
+
+	tests := map[string]struct {
+		args []string
+		want []byte
+	}{
+		"minimal": {[]string{"config", "init", "--stdout"}, config.Minimal(tenG.MAC, notes, "")},
+		"full":    {[]string{"config", "init", "--stdout", "--full"}, config.Annotated(tenG.MAC, notes, "")},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.mac.Ports = []mac.Adapter{tenG}
+
+			stdout, stderr, err := h.run(tt.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if stdout != string(tt.want) {
+				t.Errorf("stdout =\n%s\nwant\n%s", stdout, tt.want)
+			}
+
+			if want := "server's away.adapter_mac is 00:00:5e:00:53:13: USB 10/100/1G/2.5G/5G/10G LAN (en13).\n"; stderr != want {
+				t.Errorf("stderr = %q, want %q", stderr, want)
+			}
+
+			if _, err := os.Stat(filepath.Dir(h.configFile())); !os.IsNotExist(err) {
+				t.Errorf("--stdout created the config directory: %v", err)
+			}
+		})
+	}
+}
+
+func TestConfigInit_StdoutExists(t *testing.T) {
+	h := newHarness(t)
+	h.mac.Ports = []mac.Adapter{tenG}
+	h.writeConfig("fallback_profile: hybrid\n")
+
+	stdout, _, err := h.run("config", "init", "--stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(stdout, tenG.MAC) {
+		t.Errorf("stdout =\n%s", stdout)
+	}
+
+	if got := h.readConfig(); got != "fallback_profile: hybrid\n" {
+		t.Errorf("the config changed to:\n%s", got)
+	}
+}
+
+func TestConfigInit_StdoutWithForce(t *testing.T) {
+	h := newHarness(t)
+
+	if _, _, err := h.run("config", "init", "--stdout", "--force"); err == nil {
+		t.Error("config init --stdout --force succeeded, want an error")
 	}
 }
 

@@ -30,6 +30,7 @@ compares the live settings with the active profile and prints the differences on
 | `--force`         | `uninstall`                         | Restores the base over SSH even when it turns SSH off                                        |
 | `--force`         | `config init`                       | Overwrites the config file                                                                   |
 | `--full`          | `config init`                       | Writes every key at its default, with what it does                                           |
+| `--stdout`        | `config init`                       | Prints the config instead of writing the file, also when there is one                        |
 | `--json`          | `profiles`, `status`, `config show` | JSON on stdout: `name`, `description` and `active` per profile; the whole status; the config |
 | `--dont-prettify` | `version`                           | The bare version                                                                             |
 | `--version`       | `sam`                               | The bare version                                                                             |
