@@ -93,7 +93,7 @@ func TestMinimal(t *testing.T) {
 func TestConfig_Marshal(t *testing.T) {
 	cfg := withAdapter(adapterMAC)
 
-	data, err := cfg.Marshal()
+	data, err := cfg.Marshal(config.BaseNotes{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,27 @@ func TestConfig_Marshal(t *testing.T) {
 
 	if !strings.Contains(string(data), "  laptop:\n    description: The power settings this Mac had before sam\n    idle_sleep: base\n    lid_closed: base\n") {
 		t.Errorf("laptop isn't only what it sets:\n%s", data)
+	}
+}
+
+func TestConfig_Marshal_BaseNotes(t *testing.T) {
+	cfg := withAdapter(adapterMAC)
+
+	data, err := cfg.Marshal(config.BaseNotes{IdleSleep: "sleeps after 1 minute", LidClosed: "sleeps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := parse(t, string(data)); !reflect.DeepEqual(got, cfg) {
+		t.Errorf("Marshal with notes doesn't round-trip:\n%s", data)
+	}
+
+	if !strings.Contains(string(data), "    idle_sleep: base # sleeps after 1 minute\n    lid_closed: base # sleeps\n") {
+		t.Errorf("laptop has no notes:\n%s", data)
+	}
+
+	if got := strings.Count(string(data), "#"); got != 2 {
+		t.Errorf("%d notes, want only laptop's 2:\n%s", got, data)
 	}
 }
 

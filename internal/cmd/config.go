@@ -2,13 +2,17 @@ package cmd
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 const flagFull = "full"
@@ -142,7 +146,11 @@ func newConfigShowCmd(d deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Print the config sam uses: the file merged with the defaults",
-		Args:  cobra.NoArgs,
+		Long: `Print the config sam uses: the file merged with the defaults.
+
+After sam install, a comment behind each setting that is base says what that is
+on this Mac.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(d.env)
 			if err != nil {
@@ -159,7 +167,7 @@ func newConfigShowCmd(d deps) *cobra.Command {
 				return writeJSON(cmd.OutOrStdout(), cfg)
 			}
 
-			data, err := cfg.Marshal()
+			data, err := cfg.Marshal(d.baseNotes())
 			if err != nil {
 				return err
 			}
@@ -173,6 +181,60 @@ func newConfigShowCmd(d deps) *cobra.Command {
 	cmd.Flags().Bool(flagJSON, false, "Print the config as JSON")
 
 	return cmd
+}
+
+// baseNotes says what the saved base does; empty without one.
+func (d deps) baseNotes() config.BaseNotes {
+	store, err := state.Open(d.env)
+	if err != nil {
+		slog.Debug("the base can't be read, so config show leaves it out", "err", err)
+
+		return config.BaseNotes{}
+	}
+
+	base, err := store.LoadBase()
+	if err != nil {
+		slog.Debug("the base can't be read, so config show leaves it out", "err", err)
+
+		return config.BaseNotes{}
+	}
+
+	lid := "sleeps"
+	if base.Settings.DisableSleep {
+		lid = "stays awake"
+	}
+
+	return config.BaseNotes{IdleSleep: idleSleepNote(base.Settings), LidClosed: lid}
+}
+
+// idleSleepNote is when the Mac sleeps, per power source when they differ.
+func idleSleepNote(s mac.Settings) string {
+	var notes, perSource []string
+
+	for _, source := range mac.Sources {
+		minutes, ok := s.Power[source]["sleep"]
+		if !ok {
+			continue
+		}
+
+		note := fmt.Sprintf("sleeps after %d minutes", minutes)
+
+		switch minutes {
+		case 0:
+			note = "never sleeps"
+		case 1:
+			note = "sleeps after 1 minute"
+		}
+
+		notes = append(notes, note)
+		perSource = append(perSource, fmt.Sprintf("%s on %s", note, source))
+	}
+
+	if same := slices.Compact(notes); len(same) == 1 {
+		return same[0]
+	}
+
+	return strings.Join(perSource, ", ")
 }
 
 func newConfigPathCmd(d deps) *cobra.Command {

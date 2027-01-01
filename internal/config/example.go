@@ -68,14 +68,34 @@ func adapter(mac string, notes []string) string {
 	return b.String()
 }
 
+// BaseNotes says what base means on this Mac, per setting; empty is unknown.
+type BaseNotes struct {
+	IdleSleep string
+	LidClosed string
+}
+
 // Marshal returns the config as YAML, without the keys a profile leaves out.
-func (c Config) Marshal() ([]byte, error) {
+// The notes go behind the settings that are base, as comments, so the output
+// still is a valid config.
+func (c Config) Marshal(notes BaseNotes) ([]byte, error) {
+	var doc yaml.Node
+	if err := doc.Encode(c); err != nil {
+		return nil, fmt.Errorf("encode the config: %w", err)
+	}
+
+	if profiles := mapValue(&doc, "profiles"); profiles != nil {
+		for i := 1; i < len(profiles.Content); i += 2 {
+			noteBase(mapValue(profiles.Content[i], "idle_sleep"), string(IdleSleepBase), notes.IdleSleep)
+			noteBase(mapValue(profiles.Content[i], "lid_closed"), string(LidClosedBase), notes.LidClosed)
+		}
+	}
+
 	var buf bytes.Buffer
 
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 
-	if err := enc.Encode(c); err != nil {
+	if err := enc.Encode(&doc); err != nil {
 		return nil, fmt.Errorf("encode the config: %w", err)
 	}
 
@@ -84,4 +104,21 @@ func (c Config) Marshal() ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+// mapValue returns the value of key in a mapping; nil without one.
+func mapValue(mapping *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+
+	return nil
+}
+
+func noteBase(value *yaml.Node, base, note string) {
+	if value != nil && value.Value == base && note != "" {
+		value.LineComment = "# " + note
+	}
 }
