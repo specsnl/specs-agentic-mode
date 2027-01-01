@@ -15,7 +15,10 @@ import (
 	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
-const flagFull = "full"
+const (
+	flagFull   = "full"
+	flagStdout = "stdout"
+)
 
 func newConfigCmd(d deps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -40,15 +43,19 @@ stays empty, and a comment lists the adapters.
 
 The file holds only adapter_mac, and every other key keeps its default. --full
 writes every key at its default instead, with what it does and which values it
-takes. An existing file is left alone; --force overwrites it.`,
+takes. An existing file is left alone; --force overwrites it.
+
+--stdout prints the config instead of writing the file, also when there is one.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			toStdout, _ := cmd.Flags().GetBool(flagStdout)
+
 			path, exists, err := d.configPath()
 			if err != nil {
 				return err
 			}
 
-			if force, _ := cmd.Flags().GetBool(flagForce); exists && !force {
+			if force, _ := cmd.Flags().GetBool(flagForce); exists && !force && !toStdout {
 				return fmt.Errorf("%w: %s; --force overwrites it", config.ErrExists, path)
 			}
 
@@ -72,24 +79,26 @@ takes. An existing file is left alone; --force overwrites it.`,
 				data = config.Annotated(adapter, notes, gateway)
 			}
 
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return fmt.Errorf("create the config directory: %w", err)
-			}
+			if toStdout {
+				if _, err := cmd.OutOrStdout().Write(data); err != nil {
+					return fmt.Errorf("print the config: %w", err)
+				}
+			} else {
+				if err := writeConfig(path, data); err != nil {
+					return err
+				}
 
-			if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // the config is the user's to read
-				return fmt.Errorf("write the config: %w", err)
+				fmt.Fprintf(stderr, "Wrote %s.\n", path)
 			}
-
-			fmt.Fprintf(stderr, "Wrote %s.\n", path)
 
 			if adapter != "" {
 				fmt.Fprintf(stderr, "server's away.adapter_mac is %s: %s.\n", adapter, notes[0])
 			} else {
-				fmt.Fprintln(stderr, "server's away.adapter_mac is empty, so away is off; the file says why.")
+				fmt.Fprintln(stderr, "server's away.adapter_mac is empty, so away is off; the config says why.")
 			}
 
 			if gateway != "" {
-				fmt.Fprintf(stderr, "The network the Mac is on has router %s; the file shows how to switch on it.\n", gateway)
+				fmt.Fprintf(stderr, "The network the Mac is on has router %s; the config shows how to switch on it.\n", gateway)
 			}
 
 			return nil
@@ -98,8 +107,22 @@ takes. An existing file is left alone; --force overwrites it.`,
 
 	cmd.Flags().Bool(flagFull, false, "Write every key at its default, with what it does")
 	cmd.Flags().Bool(flagForce, false, "Overwrite an existing config file")
+	cmd.Flags().Bool(flagStdout, false, "Print the config instead of writing the file")
+	cmd.MarkFlagsMutuallyExclusive(flagForce, flagStdout)
 
 	return cmd
+}
+
+func writeConfig(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create the config directory: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // the config is the user's to read
+		return fmt.Errorf("write the config: %w", err)
+	}
+
+	return nil
 }
 
 // pickAdapter returns the cabled adapter with a link, and notes on it for the

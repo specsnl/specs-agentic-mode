@@ -420,22 +420,22 @@ a preflight instead.
 
 ## CLI
 
-| Command                                | What it does                                                                               |
-|----------------------------------------|--------------------------------------------------------------------------------------------|
-| `sam install`                          | Saves the base, installs the root helper, the sudoers rule and the watcher's launchd agent |
-| `sam use <profile> [--force]`          | Switches to a profile                                                                      |
-| `sam profiles [--json]`                | Lists the profiles and the active one                                                      |
-| `sam status [--json]`                  | The active profile, the live settings, and where they differ                               |
-| `sam base save`                        | Takes changes made by hand into the base                                                   |
-| `sam watch`                            | Run by launchd: switches automatically on power, adapter, battery and lid events           |
-| `sam uninstall [--force]`              | Restores the base and removes everything `install` added                                   |
-| `sam config init [--full] [--force]`   | Writes the config file, with the cabled network adapter that is connected                  |
-| `sam config show [--json]`             | The config sam uses: the file merged with the defaults                                     |
-| `sam config path`                      | Where the config file is, or goes                                                          |
-| `sam completion bash\|zsh\|fish`       | Shell completion for both names, including profile names                                   |
-| `specs-agentic-mode version`           | Print the version                                                                          |
-| `specs-agentic-mode --version`         | Same as `version --dont-prettify`                                                          |
-| `specs-agentic-mode --debug <command>` | Write debug diagnostics to stderr                                                          |
+| Command                                        | What it does                                                                               |
+|------------------------------------------------|--------------------------------------------------------------------------------------------|
+| `sam install`                                  | Saves the base, installs the root helper, the sudoers rule and the watcher's launchd agent |
+| `sam use <profile> [--force]`                  | Switches to a profile                                                                      |
+| `sam profiles [--json]`                        | Lists the profiles and the active one                                                      |
+| `sam status [--json]`                          | The active profile, the live settings, and where they differ                               |
+| `sam base save`                                | Takes changes made by hand into the base                                                   |
+| `sam watch`                                    | Run by launchd: switches automatically on power, adapter, battery and lid events           |
+| `sam uninstall [--force]`                      | Restores the base and removes everything `install` added                                   |
+| `sam config init [--full] [--force\|--stdout]` | Writes the config file, or prints it, with the cabled network adapter that is connected    |
+| `sam config show [--json]`                     | The config sam uses: the file merged with the defaults                                     |
+| `sam config path`                              | Where the config file is, or goes                                                          |
+| `sam completion bash\|zsh\|fish`               | Shell completion for both names, including profile names                                   |
+| `specs-agentic-mode version`                   | Print the version                                                                          |
+| `specs-agentic-mode --version`                 | Same as `version --dont-prettify`                                                          |
+| `specs-agentic-mode --debug <command>`         | Write debug diagnostics to stderr                                                          |
 
 ## Package structure
 

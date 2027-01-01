@@ -62,8 +62,8 @@ sam config init
 
 Run it with the network cable plugged in. It writes `~/.config/specs-agentic-mode/specs-agentic-mode.yml` with one
 setting: the cabled network adapter's address, which tells `server` the Mac was taken along when the adapter is gone.
-Every other setting keeps its default. `sam config init --full` writes them all, with what each one does; see
-[Configuration]({{< ref "configuration.md" >}}).
+Every other setting keeps its default. `sam config init --full` writes them all, with what each one does. To
+see the config without writing the file, add `--stdout`. See [Configuration]({{< ref "configuration.md" >}}).
 
 ## Switch
 
