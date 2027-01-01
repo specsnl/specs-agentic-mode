@@ -29,6 +29,17 @@ passes as a setting that does nothing. Every command reads the file, so a mistak
 -listallhardwareports`, without Wi-Fi, Bluetooth, Thunderbolt, bridges and virtual adapters, and with a link in
 `ifconfig`. With none or more than one, `adapter_mac` stays empty, and a comment in the file lists the adapters.
 
+In `sam config show`, a comment says what `base` is on this Mac, once `sam install` has saved it:
+
+```yaml
+  laptop:
+    description: The power settings this Mac had before sam
+    idle_sleep: base # sleeps after 1 minute
+    lid_closed: base # sleeps
+```
+
+The output is a valid config, so you can copy from it. `--json` leaves the comments out.
+
 ## The defaults
 
 ```yaml

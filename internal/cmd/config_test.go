@@ -11,6 +11,7 @@ import (
 
 	"github.com/specsnl/specs-agentic-mode/internal/config"
 	"github.com/specsnl/specs-agentic-mode/internal/mac"
+	"github.com/specsnl/specs-agentic-mode/internal/state"
 )
 
 var (
@@ -198,6 +199,52 @@ func TestConfigShow(t *testing.T) {
 
 	if h.runner.Calls() != nil {
 		t.Errorf("config show ran %+v", h.runner.Calls())
+	}
+}
+
+func TestConfigShow_Base(t *testing.T) {
+	values := func(sleep int) mac.Values { return mac.Values{"sleep": sleep} }
+
+	tests := map[string]struct {
+		base mac.Settings
+		want string
+	}{
+		"the same on both": {
+			mac.Settings{Power: map[mac.Source]mac.Values{mac.Power: values(1), mac.Battery: values(1)}},
+			"idle_sleep: base # sleeps after 1 minute\n    lid_closed: base # sleeps\n",
+		},
+		"different": {
+			mac.Settings{Power: map[mac.Source]mac.Values{mac.Power: values(0), mac.Battery: values(15)}},
+			"idle_sleep: base # never sleeps on power, sleeps after 15 minutes on battery\n    lid_closed: base # sleeps\n",
+		},
+		"without a battery, awake when closed": {
+			mac.Settings{Power: map[mac.Source]mac.Values{mac.Power: values(10)}, DisableSleep: true},
+			"idle_sleep: base # sleeps after 10 minutes\n    lid_closed: base # stays awake\n",
+		},
+		"without the setting": {
+			mac.Settings{},
+			"idle_sleep: base\n    lid_closed: base # sleeps\n",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.installed("laptop")
+
+			if err := h.store().SaveBase(state.Base{Settings: tt.base, SavedAt: h.now}); err != nil {
+				t.Fatal(err)
+			}
+
+			stdout, _, err := h.run("config", "show")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(stdout, tt.want) {
+				t.Errorf("config show =\n%s\nwant\n%s", stdout, tt.want)
+			}
+		})
 	}
 }
 
